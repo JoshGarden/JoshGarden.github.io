@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Merch — Tony Aguirre</title>
+<meta name="description" content="Tony Aguirre — Drop exclusivo de merch, 100 piezas.">
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Bungee&family=Rubik+Beastly&display=swap">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .content{position:relative;z-index:3;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;
+    text-align:center;justify-content:center;padding:clamp(10px,1.4vh,24px) 20px clamp(70px,10vh,160px);pointer-events:none}
+  .content > *{pointer-events:auto}
+  .hero-logo{width:min(20vw,34vh);height:auto;display:block;filter:drop-shadow(0 0 30px rgba(227,20,27,.4))}
+  .drop{font-family:"Rubik Beastly","Bungee",sans-serif;font-weight:400;color:var(--cream);text-transform:uppercase;
+    font-size:clamp(40px,min(4.4vw,7.6vh),120px);line-height:.95;margin-top:clamp(10px,1.6vh,24px);transform:skewX(-8deg);letter-spacing:.01em;
+    text-shadow:0 0 18px rgba(227,20,27,.45),0 3px 0 rgba(120,0,0,.6)}
+  .sub{font-weight:700;letter-spacing:.2em;text-transform:uppercase;font-size:clamp(14px,1.4vw,22px);margin-top:clamp(12px,1.8vh,26px);color:var(--cream)}
+  .sub b{color:var(--red);font-weight:600}
+  .sub i{font-style:normal;margin:0 .9em}
+
+  /* ---------- shop ---------- */
+  .shop{position:relative;width:min(74vw,94vh);margin-top:clamp(24px,4vh,56px)}
+  .track{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(28px,4.5vw,80px)}
+  .card{display:flex;flex-direction:column;align-items:center}
+  .shirt{display:block;position:relative;width:100%;aspect-ratio:1/1.02;cursor:pointer}
+  .shirt img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .45s cubic-bezier(.2,.8,.2,1),filter .45s ease;
+    filter:drop-shadow(1.5px 0 0 #ff2a2a) drop-shadow(-1.5px 0 0 #ff2a2a) drop-shadow(0 1.5px 0 #ff2a2a) drop-shadow(0 -1.5px 0 #ff2a2a) drop-shadow(0 0 10px rgba(255,30,30,.85))}
+  .shirt:hover img,.shirt:focus-visible img{transform:scale(1.05);
+    filter:drop-shadow(2.5px 0 0 #ff3b3b) drop-shadow(-2.5px 0 0 #ff3b3b) drop-shadow(0 2.5px 0 #ff3b3b) drop-shadow(0 -2.5px 0 #ff3b3b) drop-shadow(0 0 22px rgba(255,30,30,1)) drop-shadow(0 0 50px rgba(227,20,27,.7))}
+  .shirt:focus-visible{outline:none}
+
+  .buy{display:inline-flex;align-items:center;justify-content:center;gap:.55em;margin-top:clamp(12px,2vh,26px);
+    font-family:"Bungee",sans-serif;font-size:clamp(15px,min(1.15vw,2vh),28px);color:var(--cream);text-transform:uppercase;
+    padding:.3em 1.3em .34em;min-height:44px;border:2px solid #ff2a2a;border-radius:12px;background:rgba(40,0,0,.35);
+    box-shadow:0 0 8px rgba(255,40,40,.8),0 0 20px rgba(227,20,27,.45),inset 0 0 10px rgba(227,20,27,.45);
+    transition:box-shadow .3s ease,background .3s ease,text-shadow .3s ease}
+  .buy svg{width:1.1em;height:.7em;flex:none}
+  .card .buy svg{display:none}
+  .buy:hover,.buy:focus-visible{outline:none;background:rgba(227,20,27,.18);text-shadow:0 0 10px rgba(255,120,120,.8);
+    box-shadow:0 0 12px rgba(255,60,60,1),0 0 34px rgba(255,30,30,.85),0 0 70px rgba(227,20,27,.5),inset 0 0 18px rgba(255,40,40,.7)}
+
+  /* float */
+  .card .shirt{animation:bob 6.5s ease-in-out infinite;animation-delay:calc(var(--d) * -1)}
+  @keyframes bob{0%,100%{translate:0 0;rotate:-.6deg}50%{translate:0 -14px;rotate:.6deg}}
+
+  /* stock */
+  .stock{margin-top:10px;font-weight:700;font-size:clamp(12px,min(.9vw,1.6vh),17px);letter-spacing:.22em;text-transform:uppercase;color:var(--cream);text-shadow:0 0 4px #000,0 0 10px #000,0 0 18px #000}
+  .stock b{color:#ff3b3b;font-weight:700}
+  .stock.out{color:rgba(244,235,221,.55)}
+
+  /* sold out */
+  .soldout .shirt{cursor:default;animation-play-state:paused}
+  .soldout .shirt img,.soldout .shirt:hover img{filter:grayscale(1) brightness(.55) contrast(1.05);transform:none;opacity:.9}
+  .stamp{display:inline-grid;place-items:center;margin-top:clamp(10px,1.8vh,24px);transform:rotate(-7deg);
+    font-family:"Rubik Beastly","Bungee",sans-serif;font-size:clamp(20px,min(1.7vw,3vh),40px);color:var(--red);text-transform:uppercase;
+    letter-spacing:.06em;line-height:1;padding:.32em .8em;border:3px solid var(--red);border-radius:6px;
+    box-shadow:inset 0 0 0 3px #000,inset 0 0 0 5px var(--red);opacity:.95;background:rgba(0,0,0,.6);
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.3 1.5'/%3E%3C/filter%3E%3Crect width='120' height='60' filter='url(%23n)'/%3E%3C/svg%3E");
+            mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.3 1.5'/%3E%3C/filter%3E%3Crect width='120' height='60' filter='url(%23n)'/%3E%3C/svg%3E")}
+  .stamp[hidden],.buy[hidden]{display:none!important}
+
+  .arrow,.dots,.buy-one,.stamp-one,.stock-one{display:none}
+  .spacer-top{height:clamp(40px,6vh,70px);flex:none}
+
+  /* ---------- mobile / portrait: carousel ---------- */
+  @media (max-aspect-ratio: 4/5), (max-width: 720px){
+    .content{padding:clamp(8px,2vh,24px) 0 22vh;justify-content:flex-start}
+    .spacer-top{height:clamp(150px,19vh,200px)}
+    .hero-logo{width:min(64vw,420px)}
+    .drop{font-size:clamp(40px,11.5vw,80px)}
+    .sub{font-size:clamp(15px,4.2vw,24px)}
+    .shop{width:100%;margin-top:clamp(14px,3vh,30px)}
+    .track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:0;padding:26px 18vw;margin:-26px 0;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    .track::-webkit-scrollbar{display:none}
+    .card{flex:0 0 64vw;scroll-snap-align:center;min-width:0}
+    .card .shirt img{transform:scale(.78);opacity:.55;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,filter .45s}
+    .card.on .shirt img{transform:scale(1.06);opacity:1}
+    .card .buy,.card .stamp,.card .stock{display:none}
+    .card .shirt{animation:none}
+    .track{animation:bob 6.5s ease-in-out infinite}
+    .stamp-one{display:inline-grid;font-size:clamp(26px,8vw,40px);margin-top:clamp(18px,3vh,30px)}
+    .stock-one{display:block;font-size:13px}
+    .soldout.on .shirt img{transform:scale(1.06)}
+    .arrow{display:grid;place-items:center;position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;border-radius:50%;
+      border:2px solid #fff;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;z-index:4;
+      box-shadow:0 0 10px rgba(227,20,27,.9),inset 0 0 8px rgba(227,20,27,.6)}
+    .arrow svg{width:12px;height:18px}
+    .arrow.prev{left:4vw}.arrow.next{right:4vw}
+    .dots{display:flex;gap:16px;justify-content:center;margin-top:14px}
+    .dots button{width:12px;height:12px;border-radius:50%;border:0;background:var(--cream);cursor:pointer;padding:0;position:relative}
+    .dots button::before{content:"";position:absolute;inset:-16px}
+    .dots button[aria-current="true"]{background:transparent;box-shadow:0 0 0 3px var(--red),0 0 10px var(--red);width:16px;height:16px;margin:-2px}
+    .buy-one{display:inline-flex;font-size:clamp(18px,5.4vw,30px);padding:.3em 1.6em .34em;border-radius:40px;margin-top:clamp(18px,3vh,30px)}
+  }
+  @media (prefers-reduced-motion: reduce){ .shirt img,.buy{transition:none} .card .shirt,.track{animation:none} }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <header>
+    <a class="brand" href="index.html" aria-label="Tony Aguirre — inicio"><img src="assets/logo-tony.webp" alt="Tony Aguirre"></a>
+    <nav aria-label="Principal">
+      <ul>
+        <li><a href="index.html#musica">Música</a></li>
+        <li><a href="index.html#tazos">Tazos</a></li>
+        <li><a href="merch.html" class="active" aria-current="page">Merch</a></li>
+        <li><a href="index.html#archivo">Archivo</a></li>
+      </ul>
+    </nav>
+    <button class="burger" id="burger" aria-label="Menú" aria-expanded="false"><span></span><span></span><span></span></button>
+  </header>
+
+  <div class="drawer" id="drawer">
+    <a href="index.html#musica">Música</a><a href="index.html#tazos">Tazos</a><a href="merch.html">Merch</a><a href="index.html#archivo">Archivo</a>
+  </div>
+
+  <div class="floaters" id="floaters" aria-hidden="true">
+    <img class="fl" data-id="corazon" src="assets/tazo-corazon.webp" alt="">
+    <img class="fl" data-id="ta"      src="assets/tazo-ta.webp" alt="">
+    <img class="fl" data-id="espada"  src="assets/tazo-espada.webp" alt="">
+    <img class="fl" data-id="kmusic"  src="assets/tazo-kmusic.webp" alt="">
+  </div>
+
+  <main class="content">
+    <div class="spacer-top"></div>
+    <h1 class="sr">Tony Aguirre — Merch</h1>
+    <img class="hero-logo" src="assets/logo-tony.webp" alt="Tony Aguirre">
+    <h2 class="drop">Drop exclusivo</h2>
+    <p class="sub">Merch<i>•</i><b>100 piezas</b></p>
+
+    <section class="shop" aria-label="Playeras">
+      <button class="arrow prev" id="prev" aria-label="Anterior"><svg viewBox="0 0 12 18" fill="none" stroke="#fff" stroke-width="2.5"><path d="M10 1 2 9l8 8"/></svg></button>
+      <div class="track" id="track"></div>
+      <button class="arrow next" id="next" aria-label="Siguiente"><svg viewBox="0 0 12 18" fill="none" stroke="#fff" stroke-width="2.5"><path d="m2 1 8 8-8 8"/></svg></button>
+      <div class="dots" id="dots"></div>
+      <a class="buy buy-one" id="buyOne" href="#">Comprar <svg viewBox="0 0 30 16" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M0 8h28M21 1l7 7-7 7"/></svg></a>
+      <span class="stamp stamp-one" id="stampOne" role="img" aria-label="Sold out" hidden><span>Sold out</span></span>
+      <p class="stock stock-one" id="stockOne"></p>
+    </section>
+  </main>
+</div>
+
+<script>
+{
+/* =================== CONFIG =================== */
+// url: link de compra de cada playera (Shopify, Stripe, etc). "#" = pendiente.
+// left: piezas que quedan (de TOTAL). 0 = sold out.
+const TOTAL = 100;
+const PRODUCTS = [
+  { name:"Playera Tony",   img:"assets/playera-tony.webp",   url:"#", left:0  },
+  { name:"Playera Ranger", img:"assets/playera-ranger.webp", url:"#", left:37 },
+  { name:"Playera Tazos",  img:"assets/playera-tazos.webp",  url:"#", left:64 }
+];
+const START = 1; // en cel arranca centrada la del medio
+
+const arrowSvg = '<svg viewBox="0 0 30 16" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M0 8h28M21 1l7 7-7 7"/></svg>';
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const track = document.getElementById('track'), dots = document.getElementById('dots'), buyOne = document.getElementById('buyOne'), stampOne = document.getElementById('stampOne'), stockOne = document.getElementById('stockOne');
+
+const stampHtml = '<span class="stamp" role="img" aria-label="Sold out"><span>Sold out</span></span>';
+const stockHtml = p => p.left>0 ? `<p class="stock">Quedan <b>${Number(p.left)}</b>/${TOTAL}</p>` : `<p class="stock out">0/${TOTAL}</p>`;
+track.innerHTML = PRODUCTS.map((p,i)=>{
+  const out = !(p.left>0);
+  return `<article class="card${out?' soldout':''}" data-i="${i}" style="--d:${(i*1.3).toFixed(1)}s">
+    ${out ? `<div class="shirt" aria-label="${esc(p.name)} — sold out"><img src="${esc(p.img)}" alt="${esc(p.name)}"></div>`
+          : `<a class="shirt" href="${esc(p.url)}" aria-label="${esc(p.name)}"><img src="${esc(p.img)}" alt="${esc(p.name)}"></a>`}
+    ${out ? stampHtml : `<a class="buy" href="${esc(p.url)}">Comprar ${arrowSvg}</a>`}
+    ${stockHtml(p)}
+  </article>`;}).join('');
+dots.innerHTML = PRODUCTS.map((p,i)=>`<button aria-label="${esc(p.name)}"></button>`).join('');
+
+const cards = [...track.children], dotBtns = [...dots.children];
+let cur = -1;
+function setActive(i){
+  if (i===cur) return; cur=i;
+  cards.forEach((c,k)=>c.classList.toggle('on',k===i));
+  dotBtns.forEach((d,k)=>d.setAttribute('aria-current',k===i));
+  const p = PRODUCTS[i], out = !(p.left>0);
+  buyOne.href = p.url; buyOne.hidden = out; stampOne.hidden = !out;
+  stockOne.innerHTML = out ? `0/${TOTAL}` : `Quedan <b>${Number(p.left)}</b>/${TOTAL}`;
+  stockOne.classList.toggle('out', out);
+}
+function goTo(i, smooth=true){
+  i = (i+cards.length)%cards.length;
+  const c = cards[i];
+  track.scrollTo({left: c.offsetLeft - (track.clientWidth - c.clientWidth)/2, behavior: smooth?'smooth':'auto'});
+  setActive(i);
+}
+const nearest = ()=>{ const mid = track.scrollLeft + track.clientWidth/2; let b=0,bd=1e9;
+  cards.forEach((c,k)=>{const d=Math.abs(c.offsetLeft+c.clientWidth/2-mid); if(d<bd){bd=d;b=k}}); return b; };
+track.addEventListener('scroll', ()=>setActive(nearest()), {passive:true});
+document.getElementById('prev').addEventListener('click',()=>goTo(cur-1));
+document.getElementById('next').addEventListener('click',()=>goTo(cur+1));
+dotBtns.forEach((d,i)=>d.addEventListener('click',()=>goTo(i)));
+track.addEventListener('keydown',e=>{ if(e.key==='ArrowLeft'){goTo(cur-1);e.preventDefault()} if(e.key==='ArrowRight'){goTo(cur+1);e.preventDefault()} });
+const isCarousel = ()=> getComputedStyle(track).display==='flex';
+function init(){ if (isCarousel()) goTo(START,false); else setActive(START); }
+addEventListener('load', init); addEventListener('resize', ()=>{ if(isCarousel()) goTo(cur,false); });
+init();
+
+/* menu */
+const b = document.getElementById('burger');
+b.addEventListener('click',()=>{ const o=document.body.classList.toggle('menu-open'); b.setAttribute('aria-expanded',o); });
+document.querySelectorAll('.drawer a').forEach(a=>a.addEventListener('click',()=>{document.body.classList.remove('menu-open');b.setAttribute('aria-expanded',false);}));
+}
+</script>
+<script>
+window.FLOAT_LAYOUT = {
+  wide: {
+    corazon:{x:24,  y:20, w:8,   rot:-22},
+    ta:     {x:76,  y:20, w:8,   rot:18},
+    espada: {x:8,   y:60, w:7,   rot:22},
+    kmusic: {x:92,  y:60, w:7.4, rot:-24}
+  },
+  tall: {
+    corazon:{x:13,  y:24, w:19, rot:-22},
+    ta:     {x:87,  y:24, w:19, rot:18},
+    espada: {x:7,   y:36, w:10, rot:22,  far:true},
+    kmusic: {x:93,  y:36, w:10, rot:-24, far:true}
+  }
+};
+</script>
+<script src="stars.js"></script>
+<script src="floaters.js"></script>
+</body>
+</html>

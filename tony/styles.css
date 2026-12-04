@@ -1,0 +1,59 @@
+:root{
+  --red:#e3141b; --red-deep:#b50d12; --cream:#f4ebdd; --white:#fff; --black:#000;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#000;color:var(--white);height:100%}
+body{font-family:"Archivo Narrow","Arial Narrow",system-ui,sans-serif;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+
+.stage{
+  position:relative;min-height:100vh;min-height:100svh;overflow:hidden;
+  background:#000 url("assets/fondo.webp") center bottom / cover no-repeat;
+}
+/* soft red atmosphere so the planet reads on very tall/wide screens */
+.stage::after{content:"";position:absolute;inset:auto 0 0 0;height:30%;pointer-events:none;
+  background:radial-gradient(120% 100% at 50% 100%, rgba(227,20,27,.18), transparent 70%);z-index:0}
+
+/* ---------- header ---------- */
+header{position:absolute;top:0;left:0;right:0;z-index:5;display:flex;align-items:center;justify-content:space-between;
+  padding:clamp(18px,2.4vw,40px) clamp(20px,2.8vw,48px)}
+.brand img{width:clamp(90px,8.5vw,150px);height:auto;display:block;filter:drop-shadow(0 0 12px rgba(227,20,27,.35))}
+nav ul{display:flex;gap:clamp(28px,3.6vw,64px);list-style:none}
+nav a{font-family:"Bungee",sans-serif;font-weight:400;font-size:clamp(14px,1.1vw,19px);letter-spacing:.04em;text-transform:uppercase;position:relative;padding:6px 0}
+nav a::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--red);transform:scaleX(0);transform-origin:left;transition:transform .35s ease}
+nav a:hover::after,nav a:focus-visible::after{transform:scaleX(1)}
+.burger{display:none;background:none;border:0;width:44px;height:44px;cursor:pointer;position:relative}
+.burger span{position:absolute;left:8px;right:8px;height:2px;background:#fff;transition:transform .3s,opacity .3s}
+.burger span:nth-child(1){top:14px}.burger span:nth-child(2){top:21px}.burger span:nth-child(3){top:28px}
+.menu-open .burger span:nth-child(1){transform:translateY(7px) rotate(45deg)}
+.menu-open .burger span:nth-child(2){opacity:0}
+.menu-open .burger span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
+
+/* ---------- floating layer ---------- */
+.floaters{position:absolute;inset:0;z-index:2;pointer-events:none}
+.fl{position:absolute;left:0;top:0;will-change:transform;user-select:none;-webkit-user-drag:none;
+  filter:drop-shadow(0 0 18px rgba(227,20,27,.35)) drop-shadow(0 18px 30px rgba(0,0,0,.6))}
+
+/* mobile menu overlay */
+.drawer{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;
+  opacity:0;pointer-events:none;transition:opacity .3s}
+.drawer a{font-family:"Bungee",sans-serif;font-weight:400;font-size:38px;letter-spacing:.06em;text-transform:uppercase}
+.drawer a:hover{color:var(--red)}
+.menu-open .drawer{opacity:1;pointer-events:auto}
+.menu-open header{z-index:30}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ---------- shared mobile ---------- */
+@media (max-aspect-ratio: 4/5), (max-width: 720px){
+  .burger{display:block}
+  header{flex-wrap:wrap}
+  nav{width:100%;order:3;margin-top:10px}
+  nav ul{justify-content:space-around;gap:0}
+  nav a{font-size:clamp(13px,3.6vw,20px)}
+  .brand img{width:clamp(96px,24vw,150px)}
+  .stage{background-size:auto 32vh;background-position:center bottom}
+}
+nav a.active::after{transform:scaleX(1);box-shadow:0 0 10px var(--red)}
+.fl.far{filter:blur(5px) drop-shadow(0 0 14px rgba(227,20,27,.5));opacity:.75}
+.stars{position:absolute;left:0;top:0;z-index:0;pointer-events:none}

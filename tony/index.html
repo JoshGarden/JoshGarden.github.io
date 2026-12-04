@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tony Aguirre</title>
+<meta name="description" content="Tony Aguirre — lista de espera.">
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Bungee&family=Oswald:wght@600;700&family=Rubik+Beastly&display=swap">
+<link rel="stylesheet" href="styles.css">
+<style>
+  /* ---------- center content ---------- */
+  .content{position:relative;z-index:3;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;
+    justify-content:flex-start;text-align:center;padding:clamp(70px,8.5vh,110px) 20px 0;pointer-events:none}
+  .content > *{pointer-events:auto}
+  .hero-logo{width:min(34vw,50vh);height:auto;display:block;filter:drop-shadow(0 0 30px rgba(227,20,27,.35))}
+
+  .countdown{display:flex;align-items:flex-start;justify-content:center;margin-top:clamp(4px,1.2vh,16px);font-family:"Oswald","Arial Narrow",sans-serif}
+  .cd-unit{display:flex;flex-direction:column;align-items:center}
+  .cd-num{font-weight:700;color:var(--red);font-size:clamp(46px,4.9vw,90px);line-height:1;font-variant-numeric:tabular-nums;letter-spacing:.01em;
+    text-shadow:0 0 24px rgba(227,20,27,.35)}
+  .cd-sep{font-weight:700;color:var(--red);font-size:clamp(46px,4.9vw,90px);line-height:1;margin:0 .04em}
+  .cd-label{font-weight:600;font-size:clamp(11px,1vw,17px);letter-spacing:.02em;margin-top:.5em;text-transform:uppercase}
+
+  .waitlist{margin-top:clamp(22px,5vh,64px);display:flex;flex-direction:column;align-items:center;width:min(30vw,520px);min-width:320px}
+  .waitlist h2{font-family:"Rubik Beastly","Bungee",sans-serif;font-weight:400;color:var(--cream);font-size:clamp(30px,2.9vw,52px);letter-spacing:.03em;line-height:1;text-transform:uppercase}
+  .waitlist p{font-weight:600;font-size:clamp(13px,1vw,17px);letter-spacing:.08em;text-transform:uppercase;margin-top:.9em}
+  form{margin-top:clamp(16px,2.2vh,28px);display:flex;width:100%;border:2px solid #fff;background:rgba(0,0,0,.55)}
+  form input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#fff;font:600 clamp(15px,1.05vw,18px)/1 "Archivo Narrow",sans-serif;
+    letter-spacing:.08em;text-transform:uppercase;padding:0 22px;height:clamp(44px,3.2vw,54px)}
+  form input::placeholder{color:#fff;opacity:.95}
+  form input:focus::placeholder{opacity:.4}
+  form button{width:clamp(66px,5.4vw,92px);border:0;background:var(--red);cursor:pointer;display:grid;place-items:center;transition:background .2s}
+  form button:hover{background:#ff2128}
+  form button svg{width:30px;height:16px}
+  form.err{border-color:var(--red);animation:shake .4s}
+  @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+  .msg{min-height:1.4em;margin-top:12px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--cream)}
+
+  .spacer{display:none}
+  /* ---------- mobile / portrait ---------- */
+  @media (max-aspect-ratio: 4/5), (max-width: 720px){
+    .content{padding-top:0}
+    .spacer{display:block;height:clamp(300px,44vh,560px);flex:none}
+    .hero-logo{width:min(84vw,520px);margin-top:-8vh}
+    .cd-num,.cd-sep{font-size:clamp(48px,13vw,96px)}
+    .cd-label{font-size:clamp(11px,2.8vw,17px)}
+    .waitlist{width:min(88vw,520px);min-width:0;margin-top:clamp(28px,5vh,54px)}
+    .waitlist h2{font-size:clamp(34px,10vw,56px);letter-spacing:.1em}
+    .waitlist p{font-size:clamp(12px,3.2vw,15px)}
+    .content{padding-bottom:20vh;min-height:0}
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <header>
+    <a class="brand" href="index.html" aria-label="Tony Aguirre"><img src="assets/logo-tony.webp" alt="Tony Aguirre"></a>
+    <nav aria-label="Principal">
+      <ul>
+        <li><a href="#musica">Música</a></li>
+        <li><a href="#tazos">Tazos</a></li>
+        <li><a href="merch.html">Merch</a></li>
+        <li><a href="#archivo">Archivo</a></li>
+      </ul>
+    </nav>
+    <button class="burger" id="burger" aria-label="Menú" aria-expanded="false"><span></span><span></span><span></span></button>
+  </header>
+
+  <div class="drawer" id="drawer">
+    <a href="#musica">Música</a><a href="#tazos">Tazos</a><a href="merch.html">Merch</a><a href="#archivo">Archivo</a>
+  </div>
+
+  <div class="floaters" id="floaters" aria-hidden="true">
+    <img class="fl" data-id="corazon" src="assets/tazo-corazon.webp" alt="">
+    <img class="fl" data-id="lego"    src="assets/tony-lego.webp" alt="">
+    <img class="fl" data-id="espada"  src="assets/tazo-espada.webp" alt="">
+    <img class="fl" data-id="ta"      src="assets/tazo-ta.webp" alt="">
+    <img class="fl" data-id="lambo"   src="assets/lambo.webp" alt="">
+    <img class="fl" data-id="heroe"   src="assets/heroe.webp" alt="">
+    <img class="fl" data-id="kmusic"  src="assets/tazo-kmusic.webp" alt="">
+  </div>
+
+  <main class="content">
+    <div class="spacer"></div>
+    <h1 class="sr">Tony Aguirre</h1>
+    <img class="hero-logo" src="assets/logo-tony.webp" alt="Tony Aguirre">
+
+    <div class="countdown" id="countdown" aria-live="off">
+      <div class="cd-unit"><span class="cd-num" data-k="mo">00</span><span class="cd-label">Meses</span></div><span class="cd-sep">:</span>
+      <div class="cd-unit"><span class="cd-num" data-k="d">00</span><span class="cd-label">Días</span></div><span class="cd-sep">:</span>
+      <div class="cd-unit"><span class="cd-num" data-k="h">00</span><span class="cd-label">Horas</span></div><span class="cd-sep">:</span>
+      <div class="cd-unit"><span class="cd-num" data-k="m">00</span><span class="cd-label">Minutos</span></div><span class="cd-sep">:</span>
+      <div class="cd-unit"><span class="cd-num" data-k="s">00</span><span class="cd-label">Segundos</span></div>
+    </div>
+
+    <section class="waitlist">
+      <h2>Lista de espera</h2>
+      <p>Deja tu correo electrónico y sé el primero en enterarte</p>
+      <form id="form" novalidate>
+        <label class="sr" for="email">Tu correo electrónico</label>
+        <input id="email" type="email" name="email" placeholder="Tu correo electrónico" autocomplete="email" required>
+        <button type="submit" aria-label="Enviar">
+          <svg viewBox="0 0 30 16" fill="none" stroke="#fff" stroke-width="2"><path d="M0 8h28M21 1l7 7-7 7"/></svg>
+        </button>
+      </form>
+      <div class="msg" id="msg" role="status"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+/* =================== CONFIG =================== */
+const CONFIG = {
+  // Fecha del lanzamiento (hora CDMX). Cámbiala aquí.
+  launchDate: "2027-05-15T00:00:00-06:00",
+  // Endpoint para guardar correos (Formspree, Mailchimp, Supabase, etc). Vacío = solo demo local.
+  formEndpoint: ""
+};
+
+/* =================== COUNTDOWN =================== */
+(function(){
+  const target = new Date(CONFIG.launchDate);
+  const els = {}; document.querySelectorAll('.cd-num').forEach(e=>els[e.dataset.k]=e);
+  const pad = n => String(Math.max(0,n)).padStart(2,'0');
+  function tick(){
+    const now = new Date();
+    if (now >= target){ for (const k in els) els[k].textContent='00'; return; }
+    // calendar months first, then the remainder
+    let months = (target.getFullYear()-now.getFullYear())*12 + (target.getMonth()-now.getMonth());
+    let anchor = new Date(now); anchor.setMonth(anchor.getMonth()+months);
+    if (anchor > target){ months--; anchor = new Date(now); anchor.setMonth(anchor.getMonth()+months); }
+    let diff = Math.floor((target-anchor)/1000);
+    const d = Math.floor(diff/86400); diff -= d*86400;
+    const h = Math.floor(diff/3600); diff -= h*3600;
+    const m = Math.floor(diff/60); const s = diff - m*60;
+    els.mo.textContent=pad(months); els.d.textContent=pad(d); els.h.textContent=pad(h); els.m.textContent=pad(m); els.s.textContent=pad(s);
+  }
+  tick(); setInterval(tick,1000);
+})();
+
+/* =================== WAITLIST =================== */
+(function(){
+  const form = document.getElementById('form'), input = document.getElementById('email'), msg = document.getElementById('msg');
+  form.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const v = input.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)){
+      form.classList.remove('err'); void form.offsetWidth; form.classList.add('err');
+      msg.textContent = 'Escribe un correo válido'; return;
+    }
+    form.classList.remove('err');
+    try{
+      if (CONFIG.formEndpoint){
+        const r = await fetch(CONFIG.formEndpoint,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({email:v})});
+        if (!r.ok) throw 0;
+      } else {
+        try{ const l = JSON.parse(localStorage.getItem('ta_waitlist')||'[]'); l.push(v); localStorage.setItem('ta_waitlist',JSON.stringify(l)); }catch(_){}
+      }
+      input.value=''; msg.textContent = 'Listo. Eres de los primeros.';
+    }catch(_){ msg.textContent = 'No se pudo enviar, intenta de nuevo'; }
+  });
+})();
+
+/* =================== MENU =================== */
+(function(){
+  const b = document.getElementById('burger');
+  b.addEventListener('click',()=>{ const o=document.body.classList.toggle('menu-open'); b.setAttribute('aria-expanded',o); });
+  document.querySelectorAll('.drawer a').forEach(a=>a.addEventListener('click',()=>{document.body.classList.remove('menu-open');b.setAttribute('aria-expanded',false);}));
+})();
+
+</script>
+<script>
+window.FLOAT_LAYOUT = {
+    wide: {
+      corazon:{x:21.5,y:24,w:8.6,  rot:-18},
+      lego:   {x:21,  y:51,w:17,   rot:8},
+      espada: {x:9.8, y:69,w:7.6,  rot:20},
+      ta:     {x:77,  y:23,w:8.4,  rot:14},
+      lambo:  {x:87,  y:39,w:16,   rot:-14},
+      heroe:  {x:74,  y:66,w:15.5, rot:4},
+      kmusic: {x:89.5,y:69,w:9.2,  rot:-20}
+    },
+    tall: {
+      corazon:{x:21,y:16.5,w:16,rot:-18},
+      lego:   {x:25,y:30,  w:32,rot:8},
+      espada: {x:13,y:41.5,w:14,rot:20},
+      ta:     {x:78,y:16.5,w:16,rot:14},
+      lambo:  {x:78,y:26.5,w:30,rot:-14},
+      heroe:  {x:58,y:38,  w:28,rot:4},
+      kmusic: {x:87,y:35,  w:17,rot:-20}
+    }
+  };
+</script>
+<script src="stars.js"></script>
+<script src="floaters.js"></script>
+</body>
+</html>
