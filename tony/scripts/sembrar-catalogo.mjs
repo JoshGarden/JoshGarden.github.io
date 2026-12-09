@@ -19,7 +19,13 @@ try {
   await c.query('begin');
   await c.query(
     `insert into ajustes (clave, valor) values ('tienda', $1) on conflict (clave) do nothing`,
-    [{ moneda: 'usd', envio_centavos: 800, envio_descripcion: 'Envío por pedido' }],
+    [{ moneda: 'usd', envio_centavos: 800, envio_descripcion: 'Envío por pedido', paises_envio: null }],
+  );
+  // Cobertura de envío SIN CONFIRMAR: null bloquea el checkout real. Se llena con códigos ISO (p. ej. ["MX"])
+  // cuando Israel confirme a qué países se envía. No se pisa un valor ya definido.
+  await c.query(
+    `update ajustes set valor = valor || '{"paises_envio": null}'::jsonb, actualizado = now()
+      where clave = 'tienda' and not (valor ? 'paises_envio')`,
   );
   for (const p of PRODUCTOS) {
     await c.query(

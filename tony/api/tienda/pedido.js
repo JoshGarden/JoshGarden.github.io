@@ -7,6 +7,7 @@ import { q } from '../_lib/db.js';
 const ESTADOS = {
   pendiente_pago: 'Pendiente de pago',
   pagado: 'Pagado',
+  en_revision: 'Pago en revisión',
   expirado: 'Vencido (no se completó el pago)',
   cancelado: 'Cancelado',
 };

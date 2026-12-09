@@ -13,16 +13,37 @@ export async function ajustesTienda(cliente = { query: q }) {
   if (!v || !v.moneda || !Number.isInteger(v.envio_centavos)) {
     throw new ErrorHttp(503, 'tienda_sin_configurar', 'La tienda aún no tiene moneda y envío configurados');
   }
-  return { moneda: String(v.moneda).toLowerCase(), envio_centavos: v.envio_centavos, envio_descripcion: v.envio_descripcion || 'Envío por pedido' };
+  // paises_envio: códigos ISO 3166-1 alfa-2. null/vacío = cobertura SIN DEFINIR (bloquea el checkout real).
+  const paises = Array.isArray(v.paises_envio)
+    ? [...new Set(v.paises_envio.map(x => String(x).trim().toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)))]
+    : [];
+  return {
+    moneda: String(v.moneda).toLowerCase(), envio_centavos: v.envio_centavos,
+    envio_descripcion: v.envio_descripcion || 'Envío por pedido', paises_envio: paises.length ? paises : null,
+  };
 }
 
-/** ¿Se puede vender esta variante en este modo? En real hacen falta existencias confirmadas. */
+/** Exige cobertura definida en modo real y que el país de la dirección esté dentro de ella. */
+export function revisarCobertura(ajustes, pais, modo) {
+  if (!ajustes.paises_envio) {
+    if (modo === 'real') throw new ErrorHttp(503, 'cobertura_sin_definir', 'Todavía no definimos a qué países enviamos');
+    return; // modo prueba: se permite para probar el flujo, con aviso en la tienda.
+  }
+  if (!ajustes.paises_envio.includes(pais)) {
+    throw new ErrorHttp(422, 'datos_invalidos', 'Por ahora no enviamos a ese país', { errores: { pais: 'Por ahora no enviamos a ese país' } });
+  }
+}
+
+/**
+ * ¿Se puede vender esta variante en este modo?
+ * - Prueba: NUNCA toca el inventario vendible; todo se trata como existencias sin confirmar.
+ * - Real: hacen falta existencias confirmadas (stock no nulo) y suficientes.
+ */
 function disponibilidad(v, modo, cantidad = 1) {
   if (!v || !v.p_activo || !v.activo) return { ok: false, motivo: 'no_disponible' };
   if (!Number.isInteger(v.precio_centavos)) return { ok: false, motivo: 'sin_precio' };
-  if (v.stock === null) {
-    return modo === 'prueba' ? { ok: true, sinConfirmar: true, max: MAX_POR_LINEA } : { ok: false, motivo: 'stock_sin_confirmar' };
-  }
+  if (modo === 'prueba') return { ok: true, sinConfirmar: true, max: MAX_POR_LINEA };
+  if (v.stock === null) return { ok: false, motivo: 'stock_sin_confirmar' };
   if (v.stock < cantidad) return { ok: false, motivo: v.stock === 0 ? 'agotado' : 'stock_insuficiente', max: v.stock };
   return { ok: true, max: Math.min(v.stock, MAX_POR_LINEA) };
 }
@@ -45,7 +66,7 @@ export async function catalogo(modo) {
       disponible: d.ok, max: d.ok ? d.max : 0, sin_confirmar: Boolean(d.sinConfirmar), motivo: d.ok ? null : d.motivo,
     });
   }
-  return { ...ajustes, modo, productos: [...productos.values()] };
+  return { ...ajustes, cobertura_definida: Boolean(ajustes.paises_envio), modo, productos: [...productos.values()] };
 }
 
 /** Normaliza el carrito recibido: ids válidos, cantidades enteras, líneas repetidas sumadas. */
@@ -111,7 +132,9 @@ export function validarCliente(c) {
   if (nombre.length < 2) errores.nombre = 'Escribe tu nombre';
   if (!emailValido(email)) errores.email = 'Escribe un correo válido';
   if (telefono && !/^[+\d][\d\s().-]{6,}$/.test(telefono)) errores.telefono = 'Teléfono inválido';
-  for (const k of ['calle', 'colonia', 'ciudad', 'estado', 'cp', 'pais']) if (!direccion[k]) errores[k] = 'Requerido';
+  for (const k of ['calle', 'colonia', 'ciudad', 'estado', 'cp']) if (!direccion[k]) errores[k] = 'Requerido';
+  direccion.pais = direccion.pais.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(direccion.pais)) errores.pais = 'Elige un país';
   if (Object.keys(errores).length) throw new ErrorHttp(422, 'datos_invalidos', 'Revisa los datos de envío', { errores });
   return { nombre, email, telefono: telefono || null, direccion };
 }
@@ -135,6 +158,7 @@ export async function crearPedido({ entrada, cliente, modo }) {
   const token = aleatorio(24);
   return tx(async c => {
     const ajustes = await ajustesTienda(c);
+    revisarCobertura(ajustes, cliente.direccion.pais, modo);
     const r = await c.query(LECTURA_VARIANTES + ' for update of v', [lineasIn.map(l => l.variante)]);
     const porId = new Map(r.rows.map(v => [v.id, v]));
     const lineas = [];
@@ -146,7 +170,7 @@ export async function crearPedido({ entrada, cliente, modo }) {
       lineas.push({
         variante_id: v.id, producto_nombre: v.nombre, talla: v.talla, imagen: v.imagen, cantidad,
         precio_unitario_centavos: v.precio_centavos, importe_centavos: v.precio_centavos * cantidad,
-        descontar: v.stock !== null,
+        descontar: modo === 'real', // en prueba jamás se aparta inventario vendible
       });
     }
     if (problemas.length) throw new ErrorHttp(409, 'carrito_cambio', 'Algunos artículos ya no están disponibles', { problemas });
@@ -204,19 +228,34 @@ export async function liberarPedido(pedidoId, estadoFinal = 'expirado', cliente)
   return cliente ? trabajo(cliente) : tx(trabajo);
 }
 
+/** Diferencias entre una sesión de Stripe (ya firmada) y el pedido: sesión, modo (livemode), importe y moneda. */
+function diferencias(p, { sesionId, livemode, total, moneda }) {
+  const d = [];
+  if (!p.pasarela_sesion || p.pasarela_sesion !== sesionId) d.push(`sesión ${sesionId || '—'} ≠ ${p.pasarela_sesion || 'ninguna'}`);
+  // livemode: lista de valores vistos (evento y sesión). Sin ninguno, o con alguno distinto al modo del pedido, no cuadra.
+  const modos = Array.isArray(livemode) ? livemode : [livemode];
+  if (!modos.length || modos.some(v => v !== (p.modo === 'real'))) d.push(`livemode=${JSON.stringify(livemode)} en pedido de modo ${p.modo}`);
+  if (total !== undefined && (total !== p.total_centavos || String(moneda || '').toLowerCase() !== p.moneda)) {
+    d.push(`importe ${total} ${moneda} ≠ ${p.total_centavos} ${p.moneda}`);
+  }
+  return d;
+}
+
 /**
- * Marca pagado a partir de una sesión de Stripe ya verificada. Comprueba importe, moneda y sesión.
- * Si la reserva había vencido, intenta volver a tomar existencias; si no alcanzan, queda para revisión.
+ * Procesa un pago confirmado por un webhook ya firmado.
+ * Solo queda «pagado» si coinciden sesión, modo, importe y moneda (y, en real, hay existencias).
+ * Cualquier discrepancia deja el pedido «en_revision»: NO es compra confirmada, no se envía correo
+ * de pagado ni se surte; el inventario apartado se conserva hasta revisarlo.
  */
-export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moneda }) {
+export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moneda, livemode }) {
   const r = await c.query('select * from pedidos where id = $1 for update', [pedidoId]);
   const p = r.rows[0];
   if (!p) return 'pedido_inexistente';
   if (p.estado === 'pagado') return 'ya_pagado';
-  if (p.pasarela_sesion && p.pasarela_sesion !== sesionId) return 'sesion_distinta';
-  let revision = null;
-  if (total !== p.total_centavos || String(moneda).toLowerCase() !== p.moneda) revision = `importe ${total} ${moneda} ≠ ${p.total_centavos} ${p.moneda}`;
-  if (p.estado !== 'pendiente_pago') {
+  if (p.estado === 'en_revision') return 'ya_en_revision';
+  const problemas = diferencias(p, { sesionId, livemode, total, moneda });
+  // Reserva ya liberada (vencida/cancelada) en modo real: hay que volver a tomar existencias.
+  if (!problemas.length && p.estado !== 'pendiente_pago' && p.modo === 'real') {
     const lineas = await c.query('select * from pedido_lineas where pedido_id = $1', [pedidoId]);
     for (const l of lineas.rows) {
       const u = await c.query(
@@ -224,19 +263,35 @@ export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moned
         [l.variante_id, l.cantidad],
       );
       if (u.rowCount) await c.query('update pedido_lineas set stock_descontado = true where pedido_id = $1 and variante_id = $2', [pedidoId, l.variante_id]);
-      else {
-        const s = await c.query('select stock from variantes where id = $1', [l.variante_id]);
-        if (s.rows[0]?.stock !== null) revision = (revision ? revision + '; ' : '') + `sin existencias para ${l.variante_id} tras vencer la reserva`;
-      }
+      else problemas.push(`sin existencias para ${l.variante_id} tras vencer la reserva`);
     }
+  }
+  if (problemas.length) {
+    await c.query(
+      `update pedidos set estado = 'en_revision', actualizado = now(), pasarela_pago = coalesce($2, pasarela_pago),
+              requiere_revision = $3
+        where id = $1`,
+      [pedidoId, pagoId, `Pago avisado por Stripe que no cuadra: ${problemas.join('; ')}`.slice(0, 1000)],
+    );
+    return 'en_revision';
   }
   await c.query(
     `update pedidos set estado = 'pagado', pagado_en = now(), actualizado = now(),
-            pasarela = 'stripe', pasarela_sesion = $2, pasarela_pago = $3, requiere_revision = $4
+            pasarela = 'stripe', pasarela_pago = $2, requiere_revision = null
       where id = $1`,
-    [pedidoId, sesionId, pagoId, revision],
+    [pedidoId, pagoId],
   );
-  return revision ? 'pagado_con_revision' : 'pagado';
+  return 'pagado';
+}
+
+/** Libera un pedido por aviso de Stripe (sesión vencida o pago fallido) solo si la sesión y el modo son los suyos. */
+export async function liberarPorPasarela(c, { pedidoId, sesionId, livemode }) {
+  const r = await c.query('select * from pedidos where id = $1 for update', [pedidoId]);
+  const p = r.rows[0];
+  if (!p) return 'pedido_inexistente';
+  if (p.estado !== 'pendiente_pago') return 'sin_cambio';
+  if (diferencias(p, { sesionId, livemode }).length) return 'sesion_distinta';
+  return (await liberarPedido(pedidoId, 'expirado', c)) ? 'liberado' : 'sin_cambio';
 }
 
 export async function leerPedido(folio, token) {

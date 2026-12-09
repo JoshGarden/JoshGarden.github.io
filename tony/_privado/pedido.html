@@ -18,7 +18,7 @@
   .folio{margin-top:4px;font-weight:700;letter-spacing:.12em;color:var(--cream)}
   .estado{display:inline-block;margin-top:14px;padding:6px 14px;border-radius:30px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border:2px solid #fff}
   .estado.pagado{background:#0f5a2a;border-color:#2fd06a}
-  .estado.pendiente_pago{background:#3a2a00;border-color:#ffc23a}
+  .estado.pendiente_pago,.estado.en_revision{background:#3a2a00;border-color:#ffc23a}
   .estado.expirado,.estado.cancelado{background:#2a2a2a;border-color:#999}
   .mensaje{margin-top:14px;font-size:16px;line-height:1.5}
   .aviso{margin-top:14px;border:2px dashed var(--cream);padding:8px 12px;font-weight:700;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
@@ -57,12 +57,14 @@ function pintar(p) {
   const hora = d => new Intl.DateTimeFormat('es-MX', {hour:'2-digit', minute:'2-digit', timeZone:'America/Mexico_City'}).format(new Date(d));
   let mensaje = '';
   if (p.estado === 'pagado') mensaje = 'Stripe confirmó tu pago. Te avisaremos cuando tu pedido salga a envío.';
+  else if (p.estado === 'en_revision') mensaje = 'Recibimos un aviso de pago que tenemos que revisar antes de confirmar tu pedido. Te escribiremos; no pagues de nuevo.';
   else if (p.estado === 'pendiente_pago' && regreso) mensaje = 'Estamos esperando la confirmación de Stripe. Esta página se actualiza sola; no cierres ni vuelvas a pagar.';
   else if (p.estado === 'pendiente_pago' && cancelado) mensaje = `Cancelaste el pago. Apartamos tus piezas hasta las ${hora(p.reserva_expira)} (hora CDMX).`;
   else if (p.estado === 'pendiente_pago' && !p.pagar_url) mensaje = 'Pedido registrado SIN cobro: los pagos todavía no están habilitados en la tienda.';
   else if (p.estado === 'pendiente_pago') mensaje = `Tu pedido está apartado hasta las ${hora(p.reserva_expira)} (hora CDMX) mientras completas el pago.`;
   else mensaje = 'Este pedido ya no está activo. Si quieres las piezas, arma un pedido nuevo.';
-  const d = p.direccion || {};
+  const d = { ...(p.direccion || {}) };
+  try { if (/^[A-Z]{2}$/.test(d.pais)) d.pais = new Intl.DisplayNames(['es'], { type: 'region' }).of(d.pais); } catch {}
   $('caja').innerHTML = `
     <h1>Tu pedido</h1>
     <p class="folio">${esc(p.folio)}</p>

@@ -7,7 +7,13 @@ export async function GET(request) {
   const clave = process.env.ADMIN_KEY;
   if (!clave || !igual(request.headers.get('authorization') || '', `Bearer ${clave}`)) return json({ ok: false }, 401);
   const r = await q(`select email, creado, origen, correo_estado from suscriptores order by id`);
-  const celda = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  // Celdas que empiezan con = + - @ (o tab/retorno) se neutralizan con un apóstrofo: las comillas
+  // CSV no impiden que Excel/Sheets las evalúen como fórmula. El dato guardado no cambia.
+  const celda = v => {
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
   const csv = ['email,registrado,origen,correo']
     .concat(r.rows.map(s => [s.email, new Date(s.creado).toISOString(), s.origen, s.correo_estado].map(celda).join(',')))
     .join('\n');

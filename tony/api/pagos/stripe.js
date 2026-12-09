@@ -1,16 +1,21 @@
 import { json } from '../_lib/http.js';
-import { tx } from '../_lib/db.js';
+import { q, tx } from '../_lib/db.js';
 import { verificarFirma } from '../_lib/stripe.js';
-import { liberarPedido, marcarPagado } from '../_lib/tienda.js';
+import { liberarPorPasarela, marcarPagado } from '../_lib/tienda.js';
 import { procesarCorreo, puedeEnviarA } from '../_lib/correo.js';
 import { correoPedidoPagado } from '../_lib/plantillas.js';
-import { q } from '../_lib/db.js';
 
 /*
  * Webhook de Stripe. ÚNICA vía para dar un pedido por pagado (la página de regreso solo consulta).
- * - Firma verificada con STRIPE_WEBHOOK_SECRET sobre el cuerpo crudo.
+ * - Firma verificada con STRIPE_WEBHOOK_SECRET sobre el cuerpo crudo (tolerancia 5 min).
  * - Idempotente: el id del evento se registra en la misma transacción que el cambio de estado.
+ * - Pago: exige payment_status = paid y que sesión, livemode, importe y moneda cuadren con el pedido;
+ *   si algo no cuadra el pedido queda «en_revision» (sin correo de pagado ni surtido).
+ * - Vencida/fallida: solo libera si la sesión y el modo son los del pedido.
  */
+const PAGO = new Set(['checkout.session.completed', 'checkout.session.async_payment_succeeded']);
+const FIN = new Set(['checkout.session.expired', 'checkout.session.async_payment_failed']);
+
 export async function POST(request) {
   const cuerpo = await request.text();
   if (!verificarFirma(cuerpo, request.headers.get('stripe-signature'), process.env.STRIPE_WEBHOOK_SECRET)) {
@@ -18,38 +23,49 @@ export async function POST(request) {
   }
   let evento;
   try { evento = JSON.parse(cuerpo); } catch { return json({ ok: false, error: 'json' }, 400); }
+  if (typeof evento?.id !== 'string' || typeof evento?.type !== 'string') return json({ ok: false, error: 'evento' }, 400);
 
   const sesion = evento.data?.object || {};
-  const pedidoId = sesion.metadata?.pedido_id || sesion.client_reference_id;
+  const posible = sesion.metadata?.pedido_id || sesion.client_reference_id;
+  const pedidoId = typeof posible === 'string' && /^[0-9a-f-]{36}$/.test(posible) ? posible : null;
+  // livemode del evento y de la sesión: TODOS los valores presentes deben coincidir con el modo del pedido.
+  const livemode = [evento.livemode, sesion.livemode].filter(v => typeof v === 'boolean');
+  // Solo datos de conciliación, sin datos personales del comprador.
+  const detalle = {
+    sesion: sesion.id ?? null, livemode, payment_status: sesion.payment_status ?? null, status: sesion.status ?? null,
+    amount_total: sesion.amount_total ?? null, currency: sesion.currency ?? null, payment_intent: sesion.payment_intent ?? null,
+  };
   let pagadoId = null;
 
   try {
     const resultado = await tx(async c => {
       const nuevo = await c.query(
-        'insert into eventos_pasarela (id, tipo) values ($1, $2) on conflict (id) do nothing returning id',
-        [evento.id, evento.type],
+        `insert into eventos_pasarela (id, tipo, pedido_id, detalle) values ($1, $2, $3, $4)
+         on conflict (id) do nothing returning id`,
+        [evento.id, evento.type, pedidoId, detalle],
       );
       if (!nuevo.rowCount) return 'duplicado';
       let r = 'ignorado';
-      if (pedidoId && /^[0-9a-f-]{36}$/.test(pedidoId)) {
-        if ((evento.type === 'checkout.session.completed' || evento.type === 'checkout.session.async_payment_succeeded')
-            && sesion.payment_status === 'paid') {
+      if (pedidoId && PAGO.has(evento.type)) {
+        if (sesion.payment_status !== 'paid') r = 'pago_no_completado';
+        else {
           r = await marcarPagado(c, {
             pedidoId, sesionId: sesion.id, pagoId: sesion.payment_intent || null,
-            total: sesion.amount_total, moneda: sesion.currency,
+            total: sesion.amount_total, moneda: sesion.currency, livemode,
           });
-          if (r === 'pagado' || r === 'pagado_con_revision') pagadoId = pedidoId;
-        } else if (evento.type === 'checkout.session.expired' || evento.type === 'checkout.session.async_payment_failed') {
-          r = (await liberarPedido(pedidoId, 'expirado', c)) ? 'liberado' : 'sin_cambio';
+          if (r === 'pagado') pagadoId = pedidoId;
         }
+      } else if (pedidoId && FIN.has(evento.type)) {
+        r = await liberarPorPasarela(c, { pedidoId, sesionId: sesion.id, livemode });
       }
       await c.query('update eventos_pasarela set resultado = $2 where id = $1', [evento.id, r]);
       return r;
     });
 
+    // Correo SOLO para pagos validados (nunca en revisión). Si falla, el cron lo reintenta.
     if (pagadoId) {
       const p = (await q('select * from pedidos where id = $1', [pagadoId])).rows[0];
-      if (p && puedeEnviarA(p.email)) {
+      if (p && p.estado === 'pagado' && !p.requiere_revision && puedeEnviarA(p.email)) {
         const lineas = (await q('select * from pedido_lineas where pedido_id = $1 order by producto_nombre, talla', [pagadoId])).rows;
         await procesarCorreo('pedidos', pagadoId, fila => correoPedidoPagado(fila, lineas));
       }

@@ -55,7 +55,7 @@ create table if not exists pedidos (
   id                  uuid primary key default gen_random_uuid(),
   folio               text not null unique,
   token_hash          text not null,
-  estado              text not null check (estado in ('pendiente_pago','pagado','expirado','cancelado')),
+  estado              text not null check (estado in ('pendiente_pago','pagado','en_revision','expirado','cancelado')),
   modo                text not null check (modo in ('prueba','real')),
   email               text not null,
   nombre              text not null,
@@ -104,3 +104,12 @@ create table if not exists eventos_pasarela (
   recibido  timestamptz not null default now(),
   resultado text
 );
+
+-- 2026-12-08: estado «en_revision» = Stripe avisó un pago que no cuadra (importe, moneda, sesión o modo).
+-- No es compra confirmada: no se envía correo de pagado ni se surte hasta revisarlo a mano.
+alter table pedidos drop constraint if exists pedidos_estado_check;
+alter table pedidos add constraint pedidos_estado_check
+  check (estado in ('pendiente_pago','pagado','en_revision','expirado','cancelado'));
+-- Datos del evento (sin datos personales) para poder revisar a mano.
+alter table eventos_pasarela add column if not exists pedido_id uuid;
+alter table eventos_pasarela add column if not exists detalle jsonb;

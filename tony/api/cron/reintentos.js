@@ -2,13 +2,14 @@ import { json } from '../_lib/http.js';
 import { q } from '../_lib/db.js';
 import { igual } from '../_lib/seguridad.js';
 import { liberarPedido } from '../_lib/tienda.js';
+import { consultarSesion, pasarela } from '../_lib/stripe.js';
 import { procesarCorreo, puedeEnviarA } from '../_lib/correo.js';
 import { correoPedidoPagado, correoSuscripcion } from '../_lib/plantillas.js';
 
 /*
  * Tarea programada (Vercel Cron, cada 15 min) con Authorization: Bearer CRON_SECRET.
- * - Libera reservas vencidas (sin Stripe al vencer; con Stripe, 1 h de margen tras su expiración).
- * - Reintenta correos fallidos o atascados. Las altas que nunca intentaron correo
+ * - Libera reservas vencidas sin sesión de pago; las de Stripe solo si Stripe confirma la sesión vencida sin pago.
+ * - Reintenta correos fallidos o atascados (pedidos: solo pagados y validados, nunca en revisión). Las altas que nunca intentaron correo
  *   (correo apagado cuando se registraron) NO se envían en bloque desde aquí.
  * - Limpia contadores de abuso viejos.
  */
@@ -17,17 +18,45 @@ export async function GET(request) {
   const auth = request.headers.get('authorization') || '';
   if (!secreto || !igual(auth, `Bearer ${secreto}`)) return json({ ok: false }, 401);
 
-  const vencidos = await q(
-    `select id from pedidos where estado = 'pendiente_pago'
-       and ((pasarela_sesion is null and reserva_expira < now())
-         or (pasarela_sesion is not null and reserva_expira < now() - interval '1 hour'))
-     limit 100`,
-  );
-  let liberados = 0;
-  for (const { id } of vencidos.rows) if (await liberarPedido(id, 'expirado')) liberados++;
-
-  const resumen = { liberados, suscriptores: {}, pedidos: {} };
+  const resumen = { liberados: 0, conciliacion: {}, suscriptores: {}, pedidos: {} };
   const contar = (obj, estado) => { obj[estado] = (obj[estado] || 0) + 1; };
+
+  // Sin sesión de pago nunca hubo cobro posible: se libera al vencer.
+  const sinSesion = await q(
+    `select id from pedidos where estado = 'pendiente_pago' and pasarela_sesion is null and reserva_expira < now() limit 100`,
+  );
+  for (const { id } of sinSesion.rows) if (await liberarPedido(id, 'expirado')) resumen.liberados++;
+
+  // Con sesión de Stripe NO se libera por reloj: pudo pagarse y faltar el webhook. Se consulta a Stripe;
+  // solo una sesión «expired» y sin pago devuelve las piezas. Si Stripe no responde, el pedido sigue apartado.
+  const conSesion = await q(
+    `select id, pasarela_sesion, modo, requiere_revision from pedidos
+      where estado = 'pendiente_pago' and pasarela_sesion is not null and reserva_expira < now() - interval '1 hour'
+      order by reserva_expira limit 25`,
+  );
+  const pz = pasarela();
+  for (const p of conSesion.rows) {
+    if (!pz.disponible || pz.modo !== p.modo) { contar(resumen.conciliacion, 'sin_consulta'); continue; }
+    try {
+      const s = await consultarSesion(p.pasarela_sesion);
+      if (s.id !== p.pasarela_sesion) contar(resumen.conciliacion, 'respuesta_inesperada');
+      else if (s.status === 'expired' && s.payment_status !== 'paid') {
+        const libre = await liberarPedido(p.id, 'expirado');
+        contar(resumen.conciliacion, libre ? 'liberado' : 'sin_cambio');
+        if (libre) resumen.liberados++;
+      } else if (s.status === 'complete' || s.payment_status === 'paid') {
+        // Pagada según Stripe pero sin webhook procesado: se conserva apartado y se marca para conciliar.
+        if (!p.requiere_revision) {
+          await q(`update pedidos set requiere_revision = $2, actualizado = now() where id = $1 and estado = 'pendiente_pago'`,
+            [p.id, 'Stripe reporta la sesión completada pero no llegó (o no se procesó) el webhook: conciliar']);
+        }
+        contar(resumen.conciliacion, 'pagado_sin_webhook');
+      } else contar(resumen.conciliacion, 'abierta');
+    } catch (e) {
+      console.error('[cron stripe]', e.message);
+      contar(resumen.conciliacion, 'error_consulta');
+    }
+  }
 
   const subs = await q(
     `select id, email from suscriptores
@@ -42,7 +71,7 @@ export async function GET(request) {
 
   const peds = await q(
     `select id, email from pedidos
-      where estado = 'pagado' and correo_intentos < 6
+      where estado = 'pagado' and requiere_revision is null and correo_intentos < 6
         and (correo_estado in ('pendiente','fallido') or (correo_estado = 'enviando' and correo_reclamado < now() - interval '10 minutes'))
       order by pagado_en limit 25`,
   );

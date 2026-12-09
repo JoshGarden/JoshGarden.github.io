@@ -77,6 +77,11 @@ export async function crearSesionCheckout({ pedido, lineas, base, token }) {
   return llamar('/v1/checkout/sessions', { cuerpo, idem: `checkout-${pedido.id}` });
 }
 
+/** Estado actual de una sesión de Checkout (para conciliar cuando falta el webhook). */
+export async function consultarSesion(id) {
+  return llamar(`/v1/checkout/sessions/${encodeURIComponent(id)}`, { metodo: 'GET' });
+}
+
 /** Verifica la cabecera Stripe-Signature (HMAC-SHA256 de `t.cuerpo`) con tolerancia de 5 minutos. */
 export function verificarFirma(cuerpo, cabecera, secreto, tolerancia = 300) {
   if (!cabecera || !secreto) return false;

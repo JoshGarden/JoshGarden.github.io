@@ -81,6 +81,9 @@
   .checkout h3{font-family:"Bungee",sans-serif;font-weight:400;font-size:18px;text-transform:uppercase;margin-top:6px}
   .campo{display:flex;flex-direction:column;gap:4px}
   .campo label{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  .campo select{appearance:none;height:44px;padding:0 12px;background:#000;border:2px solid #fff;color:#fff;font:600 16px "Archivo Narrow",sans-serif;border-radius:6px}
+  .campo select:focus-visible{outline:none;border-color:var(--red);box-shadow:0 0 0 3px rgba(227,20,27,.5)}
+  .campo select[aria-invalid="true"]{border-color:#ff6b6b}
   .campo input{height:44px;padding:0 12px;background:#000;border:2px solid #fff;color:#fff;font:600 16px "Archivo Narrow",sans-serif;border-radius:6px}
   .campo input:focus-visible{outline:none;border-color:var(--red);box-shadow:0 0 0 3px rgba(227,20,27,.5)}
   .campo input[aria-invalid="true"]{border-color:#ff6b6b}
@@ -157,7 +160,7 @@
         <div class="campo"><label for="c-ciudad">Ciudad</label><input id="c-ciudad" name="ciudad" autocomplete="address-level2" required maxlength="120"><span class="err" id="e-ciudad"></span></div>
         <div class="campo"><label for="c-estado">Estado</label><input id="c-estado" name="estado" autocomplete="address-level1" required maxlength="120"><span class="err" id="e-estado"></span></div>
       </div>
-      <div class="campo"><label for="c-pais">País</label><input id="c-pais" name="pais" autocomplete="country-name" required maxlength="120" value="México"><span class="err" id="e-pais"></span></div>
+      <div class="campo"><label for="c-pais">País</label><select id="c-pais" name="pais" autocomplete="country" required><option value="">Elige un país</option></select><span class="err" id="e-pais"></span></div>
       <div class="campo"><label for="c-referencias">Referencias (opcional)</label><input id="c-referencias" name="referencias" maxlength="200"><span class="err" id="e-referencias"></span></div>
       <button class="btn full" id="pagar" type="submit">Continuar al pago</button>
       <p class="nota" id="notaPago" role="status"></p>
@@ -169,6 +172,7 @@
 <script>
 {
 const CLAVE = 'tony_carrito';
+const MAX = 10; // piezas por talla (igual que el servidor)
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let moneda = 'usd';
@@ -193,7 +197,24 @@ function avisos() {
   if (catalogo.modo === 'prueba') a.push('<p class="aviso">Modo prueba · ningún pago es real</p>');
   if (catalogo.productos.some(p => p.variantes.some(v => v.sin_confirmar))) a.push('<p class="aviso">Existencias sin confirmar · solo para probar el flujo</p>');
   if (!catalogo.pago_disponible) a.push(`<p class="aviso">Pagos no configurados (${esc(catalogo.pago_motivo)}) · el pedido se registra sin cobro</p>`);
+  if (!catalogo.cobertura_definida) a.push(`<p class="aviso">Cobertura de envío sin definir · ${catalogo.modo === 'real' ? 'checkout bloqueado' : 'en modo real el checkout queda bloqueado'}</p>`);
   $('avisos').innerHTML = a.join('');
+}
+
+/* ---------- países: solo los de la cobertura; sin cobertura (prueba) se listan todos, sin preseleccionar ---------- */
+function paises() {
+  const nombres = new Intl.DisplayNames(['es'], { type: 'region', fallback: 'none' });
+  const NO_PAISES = new Set(['EU', 'EZ', 'UN', 'XA', 'XB', 'ZZ', 'QO', 'AC', 'CP', 'DG', 'EA', 'IC', 'TA', 'XK']);
+  let codigos = catalogo.paises_envio;
+  if (!codigos) {
+    codigos = [];
+    for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
+      const c = String.fromCharCode(a, b);
+      if (!NO_PAISES.has(c) && nombres.of(c)) codigos.push(c);
+    }
+  }
+  const opciones = codigos.map(c => [c, nombres.of(c) || c]).sort((x, y) => x[1].localeCompare(y[1], 'es'));
+  $('c-pais').innerHTML = '<option value="">Elige un país</option>' + opciones.map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
 }
 
 /* ---------- catálogo ---------- */
@@ -235,23 +256,55 @@ function pintarCatalogo() {
     card.querySelector('.agregar').addEventListener('click', () => {
       const v = elegida();
       if (!v) { nota.textContent = 'Elige una talla'; nota.className = 'nota mal'; card.querySelector('input:not(:disabled)')?.focus(); return; }
-      const n = Number(out.textContent);
-      const ya = carrito.find(l => l.variante === v.id);
-      if (ya) ya.cantidad = Math.min(10, ya.cantidad + n); else carrito.push({ variante: v.id, cantidad: n });
+      const n = Number(out.textContent), tope = Math.min(MAX, v.max || MAX);
+      const ya = carrito.find(l => l.variante === v.id), antes = ya ? ya.cantidad : 0;
+      const agregadas = Math.max(0, Math.min(tope, antes + n) - antes);
+      if (!agregadas) { nota.textContent = `Ya tienes el máximo de ${tope} en talla ${v.talla}`; nota.className = 'nota mal'; return; }
+      if (ya) ya.cantidad += agregadas; else carrito.push({ variante: v.id, cantidad: agregadas });
       guardar(); actualizar();
-      nota.textContent = `Agregaste ${n} × ${p.nombre} talla ${v.talla}`; nota.className = 'nota';
+      nota.className = agregadas < n ? 'nota mal' : 'nota';
+      nota.textContent = agregadas < n
+        ? `Solo se agregaron ${agregadas} (máximo ${tope} por talla) · ${p.nombre} talla ${v.talla}`
+        : `Agregaste ${agregadas} × ${p.nombre} talla ${v.talla}`;
     });
   });
 }
 
-/* ---------- carrito ---------- */
+/* ---------- carrito ----------
+ * Cada cambio pide una cotización nueva al servidor. Solo se aplica la respuesta de la ÚLTIMA solicitud
+ * (las anteriores se cancelan o se descartan), y el botón de pago queda deshabilitado mientras se calcula
+ * o si la cotización falló: nunca se puede pagar con un total viejo. */
+let solicitud = 0, controlador = null, calculando = false;
+function bloquearPago() {
+  const p = cotizacion?.problemas?.length;
+  $('pagar').disabled = calculando || !cotizacion || Boolean(p) || (catalogo?.modo === 'real' && !catalogo?.cobertura_definida);
+  $('carritoCuerpo').setAttribute('aria-busy', String(calculando));
+}
 async function actualizar() {
   $('cuenta').textContent = cuenta();
-  if (!carrito.length) { cotizacion = null; pintarCarrito(); return; }
-  const { r, d } = await api('/api/tienda/cotizar', { method: 'POST', body: JSON.stringify({ lineas: carrito }) });
-  if (!r.ok) { cotizacion = null; $('carritoCuerpo').innerHTML = `<p class="nota mal">${esc(d.mensaje || 'No se pudo calcular el carrito')}</p>`; $('checkout').hidden = true; return; }
-  cotizacion = d; moneda = d.moneda || moneda;
-  pintarCarrito();
+  const mia = ++solicitud;
+  controlador?.abort();
+  if (!carrito.length) { calculando = false; cotizacion = null; pintarCarrito(); return; }
+  controlador = new AbortController();
+  calculando = true; bloquearPago();
+  if (cotizacion) $('notaPago').textContent = 'Calculando total…';
+  try {
+    const { r, d } = await api('/api/tienda/cotizar', { method: 'POST', body: JSON.stringify({ lineas: carrito }), signal: controlador.signal });
+    if (mia !== solicitud) return; // llegó tarde: hay una cotización más nueva en camino
+    calculando = false;
+    if (!r.ok) { cotizacion = null; return errorCarrito(d.mensaje || 'No se pudo calcular el carrito'); }
+    cotizacion = d; moneda = d.moneda || moneda;
+    pintarCarrito();
+  } catch (e) {
+    if (mia !== solicitud) return;
+    calculando = false; cotizacion = null;
+    errorCarrito('Sin conexión: no pudimos calcular el total. Revisa tu internet y vuelve a intentar.');
+  }
+}
+function errorCarrito(texto) {
+  $('carritoCuerpo').innerHTML = `<p class="nota mal">${esc(texto)}</p><button type="button" class="btn" id="reintentar">Reintentar</button>`;
+  $('reintentar').addEventListener('click', actualizar);
+  $('checkout').hidden = true; bloquearPago();
 }
 
 function pintarCarrito() {
@@ -276,14 +329,14 @@ function pintarCarrito() {
   cuerpo.querySelectorAll('.linea').forEach(li => {
     const v = li.dataset.v, linea = carrito.find(x => x.variante === v);
     li.querySelectorAll('.qty button').forEach(b => b.addEventListener('click', () => {
-      linea.cantidad = Math.max(1, Math.min(10, linea.cantidad + Number(b.dataset.d))); guardar(); actualizar();
+      linea.cantidad = Math.max(1, Math.min(MAX, linea.cantidad + Number(b.dataset.d))); guardar(); actualizar();
     }));
     li.querySelector('.quitar').addEventListener('click', () => {
       carrito = carrito.filter(x => x.variante !== v); guardar(); actualizar(); $('cerrarCarrito').focus();
     });
   });
   $('checkout').hidden = false;
-  $('pagar').disabled = c.problemas.length > 0;
+  bloquearPago();
   $('notaPago').textContent = c.problemas.length ? 'Quita o ajusta los artículos marcados para continuar.' : '';
   $('notaPago').className = c.problemas.length ? 'nota mal' : 'nota';
 }
@@ -297,9 +350,10 @@ dlg.addEventListener('close', () => $('abrirCarrito').focus());
 /* ---------- checkout ---------- */
 $('checkout').addEventListener('submit', async e => {
   e.preventDefault();
+  if (calculando || !cotizacion) return; // nunca pagar con un total sin confirmar
   const f = new FormData(e.target), val = k => String(f.get(k) || '').trim();
   document.querySelectorAll('.campo .err').forEach(x => x.textContent = '');
-  document.querySelectorAll('.campo input').forEach(x => x.removeAttribute('aria-invalid'));
+  document.querySelectorAll('.campo input, .campo select').forEach(x => x.removeAttribute('aria-invalid'));
   const cliente = { nombre: val('nombre'), email: val('email'), telefono: val('telefono'),
     direccion: { calle: val('calle'), colonia: val('colonia'), cp: val('cp'), ciudad: val('ciudad'), estado: val('estado'), pais: val('pais'), referencias: val('referencias') } };
   const btn = $('pagar'), nota = $('notaPago');
@@ -323,7 +377,7 @@ $('checkout').addEventListener('submit', async e => {
     }
     nota.className = 'nota mal'; nota.textContent = d.mensaje || 'No se pudo crear el pedido.';
   } catch { nota.className = 'nota mal'; nota.textContent = 'Sin conexión. Intenta de nuevo.'; }
-  btn.disabled = Boolean(cotizacion?.problemas?.length);
+  bloquearPago();
 });
 
 /* ---------- menú ---------- */
@@ -336,7 +390,7 @@ document.querySelectorAll('.drawer a').forEach(a => a.addEventListener('click', 
   const { r, d } = await api('/api/tienda/catalogo');
   if (!r.ok) { $('grid').innerHTML = `<p class="nota mal">${esc(d.mensaje || 'La tienda no está disponible.')}</p>`; return; }
   catalogo = d; moneda = d.moneda || moneda;
-  avisos(); pintarCatalogo(); actualizar();
+  avisos(); paises(); pintarCatalogo(); actualizar();
 })();
 }
 </script>
