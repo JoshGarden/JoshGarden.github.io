@@ -35,7 +35,7 @@ const resend = { llamadas: [], fallar: false };
 const srvResend = http.createServer(async (req, res) => {
   let b = ''; for await (const c of req) b += c;
   const cuerpo = JSON.parse(b || '{}');
-  resend.llamadas.push({ idem: req.headers['idempotency-key'], para: cuerpo.to?.[0], asunto: cuerpo.subject, de: cuerpo.from });
+  resend.llamadas.push({ idem: req.headers['idempotency-key'], para: cuerpo.to?.[0], asunto: cuerpo.subject, de: cuerpo.from, html: cuerpo.html, texto: cuerpo.text, responder: cuerpo.reply_to });
   if (resend.fallar) { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"message":"caída simulada"}'); return; }
   res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ id: 'em_' + resend.llamadas.length }));
 }).listen(P_RESEND);
@@ -71,7 +71,7 @@ const envBase = {
   ...process.env, DATABASE_URL: DB,
   HASH_SAL: 'sal-local', PREVIEW_KEY: PREVIEW, CRON_SECRET: 'cron-local', ADMIN_KEY: 'admin-local',
   DROP_AT: '2026-12-13T00:00:00-06:00', MERCH_ESTADO: 'cerrada',
-  CORREO_ACTIVO: '1', CORREO_REMITENTE: 'Tony Aguirre <compra@tonyaguirre.com.mx>', CORREO_SOLO_A: 'a@prueba.test,b@prueba.test',
+  CORREO_ACTIVO: '1', CORREO_REMITENTE: 'Tony Aguirre <compra@tonyaguirre.com.mx>', CORREO_SOLO_A: 'a@prueba.test,b@prueba.test,hola@tonyaguirre.com.mx,nadie@tonyaguirre.com.mx', CORREO_RESPONDER_A: 'compra@tonyaguirre.com.mx',
   RESEND_API_KEY: 're_local', RESEND_API_BASE: `http://localhost:${P_RESEND}`,
   STRIPE_API_BASE: `http://localhost:${P_STRIPE}`, STRIPE_WEBHOOK_SECRET: WHSEC,
 };
@@ -134,6 +134,25 @@ try {
     assert.equal(r.status, 201); assert.equal(d.estado, 'nuevo'); assert.equal(d.correo, 'enviado');
     assert.equal(resend.llamadas.length, 1); assert.equal(resend.llamadas[0].de, 'Tony Aguirre <compra@tonyaguirre.com.mx>');
     ok('alta nueva guardada + confirmación enviada una vez');
+    const m = resend.llamadas[0];
+    assert.equal(m.asunto, 'Ya estás en la lista · Tony Aguirre'); assert.equal(m.responder, 'compra@tonyaguirre.com.mx');
+    for (const t of ['Ya estás', 'en la lista', 'Registramos', 'a@prueba.test', 'Próximo drop', '13 dic', 'domingo · 00:00 h', 'Hora de la Ciudad de México · 2026',
+      'Ver la cuenta regresiva', 'alt="TONY AGUIRRE"', 'https://tonyaguirre.com.mx/assets/correo/hero.jpg', 'https://tonyaguirre.com.mx/assets/correo/tazos.jpg',
+      'display:none', 'El próximo drop llega el domingo 13 de diciembre a las 00:00 h, hora CDMX', '<!--[if mso]>', 'max-width:600px']) assert.ok(m.html.includes(t), t);
+    assert.doesNotMatch(m.html, /\.webp|src="http:|src="https?:\/\/localhost|acceso anticipado|compra disponible|ya puedes comprar|tienda abierta/i);
+    for (const src of m.html.match(/<img [^>]*>/g)) { assert.match(src, /src="https:\/\//); assert.match(src, /alt="/); assert.match(src, /width="\d+"/); }
+    assert.match(m.texto, /YA ESTÁS EN LA LISTA/); assert.match(m.texto, /Registramos a@prueba\.test/);
+    assert.match(m.texto, /Próximo drop: domingo 13 de diciembre de 2026, 00:00 h \(hora de la Ciudad de México\)/);
+    assert.match(m.texto, /http:\/\/localhost:5330/); assert.doesNotMatch(m.texto, /</);
+    ok('confirmación: asunto, preheader, fecha del drop 13 dic 00:00 CDMX, CTA, imágenes JPG por HTTPS con alt y ancho, versión texto; sin WebP ni promesas de compra');
+    for (const ruta of ['/assets/correo/hero.jpg', '/assets/correo/tazos.jpg', '/assets/correo/logo.jpg']) {
+      const r = await pedir(ruta); assert.equal(r.status, 200, ruta); assert.equal(r.headers.get('content-type'), 'image/jpeg', ruta);
+    }
+    const fila = (await db.query(`select * from suscriptores where email_norm = 'a@prueba.test'`)).rows[0];
+    assert.equal(fila.email_norm, 'a@prueba.test'); assert.ok(fila.creado instanceof Date); assert.equal(fila.origen, 'localhost:5330');
+    assert.equal(fila.correo_estado, 'enviado'); assert.ok(fila.correo_enviado instanceof Date); assert.equal(fila.correo_proveedor_id, 'em_1');
+    assert.equal(fila.correo_intentos, 1); assert.match(fila.ip_hash, /^[0-9a-f]{32}$/); assert.ok(!fila.ip_hash.includes("10.1."));
+    ok('persistencia: correo normalizado, fecha, origen, estado/fecha/ID del envío; IP solo como hash');
     const { r: r2, d: d2 } = await jsonDe(await pedir('/api/suscribir', { metodo: 'POST', cuerpo: { email: '  A@Prueba.TEST ' } }));
     assert.equal(r2.status, 200); assert.equal(d2.estado, 'existente'); assert.equal(resend.llamadas.length, 1);
     ok('duplicado (mayúsculas/espacios) → existente, sin segundo correo');
@@ -171,6 +190,36 @@ try {
     assert.match(csv, /^"'=1\+1@ejemplo\.com"/m); assert.match(csv, /^"'-cmd@ejemplo\.com"/m); assert.match(csv, /^"a@prueba\.test"/m);
     assert.equal((await pedir('/api/admin/suscriptores')).status, 401);
     ok('CSV protegido por ADMIN_KEY y con fórmulas neutralizadas (=, -) sin bloquear esos correos');
+    assert.match(csv, /^email,email_normalizado,registrado,origen,correo,correo_enviado,correo_id$/m);
+    assert.match(csv, /^"a@prueba\.test","a@prueba\.test","\d{4}-[^"]+","localhost:5330","enviado","\d{4}-[^"]+","em_1"$/m);
+    ok('CSV incluye correo normalizado, registro, origen y estado/fecha/ID del envío');
+
+    const prueba = async (email, auth = 'Bearer admin-local') => jsonDe(await pedir('/api/admin/correo-prueba', { metodo: 'POST', cuerpo: { email }, cab: auth ? { authorization: auth } : {} }));
+    assert.equal((await prueba('hola@tonyaguirre.com.mx', null)).r.status, 401);
+    assert.equal((await prueba('hola@tonyaguirre.com.mx', 'Bearer otra')).r.status, 401);
+    assert.equal((await prueba('tercero@ejemplo.com')).r.status, 403);
+    assert.equal((await prueba('a@prueba.test')).r.status, 403);
+    assert.equal((await prueba('nadie@tonyaguirre.com.mx')).r.status, 404);
+    assert.equal((await prueba('otro@tonyaguirre.com.mx')).r.status, 409);
+    ok('envío de prueba: sin llave → 401; terceros o fuera del dominio → 403; no registrado → 404; fuera de la lista permitida → 409');
+    const n0 = resend.llamadas.length;
+    assert.equal((await jsonDe(await pedir('/api/suscribir', { metodo: 'POST', cuerpo: { email: 'hola@tonyaguirre.com.mx' } }))).d.correo, 'enviado');
+    const antes = (await db.query(`select * from suscriptores where email_norm = 'hola@tonyaguirre.com.mx'`)).rows[0];
+    const total0 = (await db.query('select count(*)::int n from suscriptores')).rows[0].n;
+    const { r: rp, d: dp } = await prueba(' Hola@TonyAguirre.com.mx ');
+    assert.equal(rp.status, 200); assert.equal(dp.enviado, true); assert.equal(dp.proveedor_id, `em_${n0 + 2}`);
+    const ult = resend.llamadas.at(-1);
+    assert.equal(resend.llamadas.length, n0 + 2); assert.equal(ult.para, 'hola@tonyaguirre.com.mx');
+    assert.equal(ult.asunto, '[Prueba] Ya estás en la lista · Tony Aguirre'); assert.match(ult.idem, /^prueba-suscriptores-\d+-\d+$/);
+    assert.notEqual(ult.idem, resend.llamadas.at(-2).idem); assert.ok(ult.html.includes('Ya estás'));
+    assert.deepEqual((await db.query(`select * from suscriptores where email_norm = 'hola@tonyaguirre.com.mx'`)).rows[0], antes);
+    assert.equal((await db.query('select count(*)::int n from suscriptores')).rows[0].n, total0);
+    ok('envío de prueba a un buzón propio ya registrado: 1 correo «[Prueba]», sin tocar ni duplicar su registro');
+    assert.equal((await prueba('hola@tonyaguirre.com.mx')).r.status, 200);
+    assert.equal((await prueba('hola@tonyaguirre.com.mx')).r.status, 200);
+    assert.equal((await prueba('hola@tonyaguirre.com.mx')).r.status, 429);
+    assert.equal(resend.llamadas.length, n0 + 4);
+    ok('envío de prueba limitado a 3 por hora');
   }
 
   console.log('Merch cerrada');

@@ -63,6 +63,14 @@ export function cookiePreview(dias = 7) {
   return `${COOKIE}=${exp}.${firma}; Path=/; Max-Age=${dias * 86400}; HttpOnly; Secure; SameSite=Lax`;
 }
 
+/** Fecha del drop desde DROP_AT (ISO con zona). Sin valor válido devuelve null (no se muestra fecha). */
+export function fechaDrop() {
+  const v = (process.env.DROP_AT || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(v)) return null;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}
+
 export const merchAbierta = () => process.env.MERCH_ESTADO === 'abierta';
 
 /** La tienda solo responde si está abierta al público o si quien pide tiene la vista previa. */
