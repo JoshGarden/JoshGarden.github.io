@@ -228,16 +228,27 @@ export async function liberarPedido(pedidoId, estadoFinal = 'expirado', cliente)
   return cliente ? trabajo(cliente) : tx(trabajo);
 }
 
-/** Diferencias entre una sesión de Stripe (ya firmada) y el pedido: sesión, modo (livemode), importe y moneda. */
-function diferencias(p, { sesionId, livemode, total, moneda }) {
+/**
+ * ¿La sesión de Stripe es la de este pedido y del mismo modo? Basta para liberar por vencimiento o fallo.
+ * livemode: valores booleanos vistos (evento y sesión). Sin ninguno, o con alguno distinto al modo del pedido, no cuadra.
+ */
+export function diferenciasSesion(p, { sesionId, livemode }) {
   const d = [];
   if (!p.pasarela_sesion || p.pasarela_sesion !== sesionId) d.push(`sesión ${sesionId || '—'} ≠ ${p.pasarela_sesion || 'ninguna'}`);
-  // livemode: lista de valores vistos (evento y sesión). Sin ninguno, o con alguno distinto al modo del pedido, no cuadra.
-  const modos = Array.isArray(livemode) ? livemode : [livemode];
+  const modos = (Array.isArray(livemode) ? livemode : [livemode]).filter(v => v !== undefined);
   if (!modos.length || modos.some(v => v !== (p.modo === 'real'))) d.push(`livemode=${JSON.stringify(livemode)} en pedido de modo ${p.modo}`);
-  if (total !== undefined && (total !== p.total_centavos || String(moneda || '').toLowerCase() !== p.moneda)) {
-    d.push(`importe ${total} ${moneda} ≠ ${p.total_centavos} ${p.moneda}`);
-  }
+  return d;
+}
+
+/**
+ * Para CONFIRMAR un pago, además de la sesión y el modo, el importe y la moneda son obligatorios:
+ * amount_total debe ser un entero igual al total del pedido y currency debe venir y coincidir.
+ * Un aviso sin importe (ausente, null o no numérico) o sin moneda nunca confirma una compra.
+ */
+function diferenciasPago(p, { sesionId, livemode, total, moneda }) {
+  const d = diferenciasSesion(p, { sesionId, livemode });
+  if (!Number.isInteger(total) || total !== p.total_centavos) d.push(`importe ${JSON.stringify(total ?? null)} ≠ ${p.total_centavos}`);
+  if (typeof moneda !== 'string' || !moneda || moneda.toLowerCase() !== p.moneda) d.push(`moneda ${JSON.stringify(moneda ?? null)} ≠ ${p.moneda}`);
   return d;
 }
 
@@ -253,7 +264,7 @@ export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moned
   if (!p) return 'pedido_inexistente';
   if (p.estado === 'pagado') return 'ya_pagado';
   if (p.estado === 'en_revision') return 'ya_en_revision';
-  const problemas = diferencias(p, { sesionId, livemode, total, moneda });
+  const problemas = diferenciasPago(p, { sesionId, livemode, total, moneda });
   // Reserva ya liberada (vencida/cancelada) en modo real: hay que volver a tomar existencias.
   if (!problemas.length && p.estado !== 'pendiente_pago' && p.modo === 'real') {
     const lineas = await c.query('select * from pedido_lineas where pedido_id = $1', [pedidoId]);
@@ -290,7 +301,7 @@ export async function liberarPorPasarela(c, { pedidoId, sesionId, livemode }) {
   const p = r.rows[0];
   if (!p) return 'pedido_inexistente';
   if (p.estado !== 'pendiente_pago') return 'sin_cambio';
-  if (diferencias(p, { sesionId, livemode }).length) return 'sesion_distinta';
+  if (diferenciasSesion(p, { sesionId, livemode }).length) return 'sesion_distinta';
   return (await liberarPedido(pedidoId, 'expirado', c)) ? 'liberado' : 'sin_cambio';
 }
 

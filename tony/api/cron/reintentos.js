@@ -1,7 +1,7 @@
 import { json } from '../_lib/http.js';
 import { q } from '../_lib/db.js';
 import { igual } from '../_lib/seguridad.js';
-import { liberarPedido } from '../_lib/tienda.js';
+import { diferenciasSesion, liberarPedido } from '../_lib/tienda.js';
 import { consultarSesion, pasarela } from '../_lib/stripe.js';
 import { procesarCorreo, puedeEnviarA } from '../_lib/correo.js';
 import { correoPedidoPagado, correoSuscripcion } from '../_lib/plantillas.js';
@@ -39,8 +39,12 @@ export async function GET(request) {
     if (!pz.disponible || pz.modo !== p.modo) { contar(resumen.conciliacion, 'sin_consulta'); continue; }
     try {
       const s = await consultarSesion(p.pasarela_sesion);
-      if (s.id !== p.pasarela_sesion) contar(resumen.conciliacion, 'respuesta_inesperada');
-      else if (s.status === 'expired' && s.payment_status !== 'paid') {
+      const ajeno = s.metadata?.pedido_id !== undefined && s.metadata.pedido_id !== p.id;
+      if (s.id !== p.pasarela_sesion || ajeno) contar(resumen.conciliacion, 'respuesta_inesperada');
+      // livemode de la sesión debe ser booleano y coincidir con el modo del pedido; si no, nada se libera ni se marca.
+      else if (diferenciasSesion(p, { sesionId: s.id, livemode: typeof s.livemode === 'boolean' ? [s.livemode] : [] }).length) {
+        contar(resumen.conciliacion, 'modo_distinto');
+      } else if (s.status === 'expired' && s.payment_status !== 'paid') {
         const libre = await liberarPedido(p.id, 'expirado');
         contar(resumen.conciliacion, libre ? 'liberado' : 'sin_cambio');
         if (libre) resumen.liberados++;

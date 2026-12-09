@@ -47,7 +47,7 @@ const srvStripe = http.createServer(async (req, res) => {
   const m = req.url.match(/^\/v1\/checkout\/sessions\/([^/?]+)$/);
   if (req.method === 'GET' && m) {
     const id = decodeURIComponent(m[1]);
-    return enviar(200, { id, status: 'open', payment_status: 'unpaid', ...stripe.estados[id] });
+    return enviar(200, { id, object: 'checkout.session', status: 'open', payment_status: 'unpaid', livemode: false, ...stripe.estados[id] });
   }
   const f = new URLSearchParams(b);
   stripe.sesiones.push({ ruta: req.url, idem: req.headers['idempotency-key'], clave: req.headers.authorization, f });
@@ -105,7 +105,7 @@ const sesionPagada = (p, cambios = {}) => ({
   id: p.pasarela_sesion, object: 'checkout.session', payment_status: 'paid', status: 'complete', amount_total: p.total_centavos,
   currency: p.moneda, payment_intent: 'pi_' + p.folio, livemode: p.modo === 'real', metadata: { pedido_id: p.id, folio: p.folio }, ...cambios,
 });
-const cron = async () => (await jsonDe(await pedir('/api/cron/reintentos', { cab: { authorization: 'Bearer cron-local' } }))).d;
+const cron = async (base = BASE) => (await jsonDe(await pedir('/api/cron/reintentos', { base, cab: { authorization: 'Bearer cron-local' } }))).d;
 const cliente = { nombre: 'Israel Prueba', email: 'a@prueba.test', telefono: '+52 55 1234 5678',
   direccion: { calle: 'Calle 1', colonia: 'Centro', cp: '06000', ciudad: 'CDMX', estado: 'CDMX', pais: 'MX' } };
 
@@ -300,7 +300,7 @@ try {
   };
   {
     const { p, ahora } = await revision({ amount_total: 100 });
-    assert.match(ahora.requiere_revision, /importe 100 usd ≠ 4300 usd/);
+    assert.match(ahora.requiere_revision, /importe 100 ≠ 4300/);
     const ev = (await db.query(`select detalle from eventos_pasarela where pedido_id = $1`, [p.id])).rows[0].detalle;
     assert.equal(ev.amount_total, 100); assert.equal(ev.sesion, p.pasarela_sesion); assert.equal(JSON.stringify(ev).includes('@'), false);
     assert.equal((await webhook('checkout.session.completed', sesionPagada(p))).d.resultado, 'ya_en_revision');
@@ -311,6 +311,24 @@ try {
     ok('livemode=true sobre pedido de modo prueba → en revisión');
     await revision({ id: 'cs_otra' });
     ok('sesión distinta a la del pedido → en revisión');
+    const pagadosAntes = (await db.query(`select count(*)::int n from pedidos where estado = 'pagado'`)).rows[0].n;
+    const correosAntes = resend.llamadas.length;
+    for (const [nombre, cambios, motivo] of [
+      ['amount_total ausente', { amount_total: undefined }, /importe null/],
+      ['amount_total null', { amount_total: null }, /importe null/],
+      ['amount_total texto', { amount_total: '4300' }, /importe "4300"/],
+      ['amount_total no numérico', { amount_total: 'abc' }, /importe "abc"/],
+      ['amount_total decimal', { amount_total: 4300.5 }, /importe 4300\.5/],
+      ['currency ausente', { currency: undefined }, /moneda null/],
+      ['currency null', { currency: null }, /moneda null/],
+      ['currency vacía', { currency: '' }, /moneda ""/],
+    ]) {
+      const { ahora } = await revision(cambios);
+      assert.match(ahora.requiere_revision, motivo, nombre);
+    }
+    assert.equal((await db.query(`select count(*)::int n from pedidos where estado = 'pagado'`)).rows[0].n, pagadosAntes);
+    assert.equal(resend.llamadas.length, correosAntes);
+    ok('paid firmado sin importe (ausente/null/texto/no numérico/decimal) o sin moneda → en revisión: 0 confirmaciones, 0 correos');
   }
   {
     const { d } = await crear([{ variante: 'playera-tony-l', cantidad: 1 }]);
@@ -399,22 +417,45 @@ try {
   {
     const mk = async () => { const { d } = await crear([{ variante: 'playera-tony-xl', cantidad: 1 }]); return pedidoDe(d.folio); };
     const pagadaSinWebhook = await mk(), vencida = await mk(), sinSesion = await mk(), abierta = await mk();
+    const vencidaLive = await mk(), vencidaSinModo = await mk(), vencidaAjena = await mk();
     await db.query(`update pedidos set reserva_expira = now() - interval '2 hours' where id = any($1)`,
-      [[pagadaSinWebhook.id, vencida.id, sinSesion.id, abierta.id]]);
+      [[pagadaSinWebhook.id, vencida.id, sinSesion.id, abierta.id, vencidaLive.id, vencidaSinModo.id, vencidaAjena.id]]);
+    stripe.estados[vencidaLive.pasarela_sesion] = { status: 'expired', payment_status: 'unpaid', livemode: true };
+    stripe.estados[vencidaSinModo.pasarela_sesion] = { status: 'expired', payment_status: 'unpaid', livemode: undefined };
+    stripe.estados[vencidaAjena.pasarela_sesion] = { status: 'expired', payment_status: 'unpaid', metadata: { pedido_id: vencida.id } };
     await db.query(`update pedidos set pasarela_sesion = null where id = $1`, [sinSesion.id]);
     stripe.estados[pagadaSinWebhook.pasarela_sesion] = { status: 'complete', payment_status: 'paid' };
     stripe.estados[vencida.pasarela_sesion] = { status: 'expired', payment_status: 'unpaid' };
     const c = await cron();
     assert.equal(c.conciliacion.pagado_sin_webhook, 1); assert.equal(c.conciliacion.liberado, 1); assert.equal(c.conciliacion.abierta, 1);
+    assert.equal(c.conciliacion.modo_distinto, 2); assert.equal(c.conciliacion.respuesta_inesperada, 1);
     const e = async p => (await db.query('select estado, requiere_revision from pedidos where id = $1', [p.id])).rows[0];
     assert.equal((await e(pagadaSinWebhook)).estado, 'pendiente_pago'); assert.match((await e(pagadaSinWebhook)).requiere_revision, /conciliar/);
     assert.equal((await e(vencida)).estado, 'expirado');
     assert.equal((await e(sinSesion)).estado, 'expirado');
     assert.equal((await e(abierta)).estado, 'pendiente_pago');
+    for (const p of [vencidaLive, vencidaSinModo, vencidaAjena]) assert.equal((await e(p)).estado, 'pendiente_pago');
     ok('cron: no libera por reloj una sesión pagada sin webhook (la marca para conciliar); libera la vencida según Stripe y la que no tenía sesión');
     assert.equal((await webhook('checkout.session.completed', sesionPagada(pagadaSinWebhook))).d.resultado, 'pagado');
     assert.equal((await e(pagadaSinWebhook)).requiere_revision, null);
     ok('el webhook que llega tarde la confirma y limpia la nota de conciliación');
+    ok('cron: sesión vencida con livemode=true (pedido de prueba), sin livemode o de otro pedido → no libera nada');
+    await cobertura(['MX']);
+    await db.query(`update variantes set stock = 1 where id = 'playera-tazos-s'`);
+    const { r: rr, d: dr } = await crear([{ variante: 'playera-tazos-s', cantidad: 1 }], { base: BASE_REAL });
+    assert.equal(rr.status, 201); assert.equal(await stockDe('playera-tazos-s'), 0);
+    const pr = await pedidoDe(dr.folio);
+    await db.query(`update pedidos set reserva_expira = now() - interval '2 hours' where id = $1`, [pr.id]);
+    stripe.estados[pr.pasarela_sesion] = { status: 'expired', payment_status: 'unpaid', livemode: false };
+    const c1 = await cron(BASE_REAL);
+    assert.equal(c1.conciliacion.modo_distinto, 1); assert.equal(c1.conciliacion.liberado, undefined);
+    assert.equal((await pedidoDe(dr.folio)).estado, 'pendiente_pago'); assert.equal(await stockDe('playera-tazos-s'), 0);
+    stripe.estados[pr.pasarela_sesion].livemode = true;
+    const c2 = await cron(BASE_REAL);
+    assert.equal(c2.conciliacion.liberado, 1);
+    assert.equal((await pedidoDe(dr.folio)).estado, 'expirado'); assert.equal(await stockDe('playera-tazos-s'), 1);
+    ok('cron real: sesión vencida con livemode=false no devuelve la pieza; con livemode=true sí');
+    await cobertura(null); await db.query(`update variantes set stock = null`);
   }
   console.log(`\nTodo bien: ${n} comprobaciones.`);
 } catch (e) {

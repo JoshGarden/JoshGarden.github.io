@@ -20,7 +20,7 @@
       },
       "continue": true
     },
-    { "src": "/(_privado|db|scripts|pruebas|node_modules)(/.*)?", "status": 404 },
+    { "src": "/(_privado|_docs|db|scripts|pruebas|node_modules)(/.*)?", "status": 404 },
     { "src": "/api/_lib(/.*)?", "status": 404 },
     { "src": "/(package\\.json|package-lock\\.json|vercel\\.json|README\\.md|\\.gitignore|\\.vercelignore)", "status": 404 },
     { "src": "/merch(\\.html)?/?", "dest": "/api/pagina-merch" },
