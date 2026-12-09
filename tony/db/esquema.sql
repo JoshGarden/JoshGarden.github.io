@@ -1,0 +1,106 @@
+-- Esquema de Tony Aguirre (Postgres / Neon). Idempotente: se puede aplicar varias veces.
+
+create table if not exists suscriptores (
+  id                  bigint generated always as identity primary key,
+  email               text not null,
+  email_norm          text not null unique,
+  origen              text not null default 'web',
+  ip_hash             text,
+  creado              timestamptz not null default now(),
+  -- Correo de confirmación: separado del alta para reintentar sin duplicar.
+  correo_estado       text not null default 'pendiente'
+                      check (correo_estado in ('pendiente','enviando','enviado','fallido','omitido')),
+  correo_intentos     int not null default 0,
+  correo_error        text,
+  correo_reclamado    timestamptz,
+  correo_enviado      timestamptz,
+  correo_proveedor_id text
+);
+
+-- Límite de peticiones por clave (IP con hash, global, etc.).
+create table if not exists limites (
+  clave   text primary key,
+  ventana timestamptz not null,
+  conteo  int not null
+);
+
+create table if not exists productos (
+  id          text primary key,
+  nombre      text not null,
+  imagen      text not null,
+  descripcion text,
+  orden       int not null default 0,
+  activo      boolean not null default false
+);
+
+create table if not exists variantes (
+  id              text primary key,
+  producto_id     text not null references productos(id),
+  talla           text not null,
+  orden           int not null default 0,
+  precio_centavos int check (precio_centavos > 0),
+  -- stock null = existencias sin confirmar: solo se puede probar en modo prueba, nunca vender en real.
+  stock           int check (stock >= 0),
+  activo          boolean not null default false,
+  unique (producto_id, talla)
+);
+
+create table if not exists ajustes (
+  clave       text primary key,
+  valor       jsonb not null,
+  actualizado timestamptz not null default now()
+);
+
+create table if not exists pedidos (
+  id                  uuid primary key default gen_random_uuid(),
+  folio               text not null unique,
+  token_hash          text not null,
+  estado              text not null check (estado in ('pendiente_pago','pagado','expirado','cancelado')),
+  modo                text not null check (modo in ('prueba','real')),
+  email               text not null,
+  nombre              text not null,
+  telefono            text,
+  direccion           jsonb not null,
+  subtotal_centavos   int not null,
+  envio_centavos      int not null,
+  total_centavos      int not null,
+  moneda              text not null default 'usd',
+  reserva_expira      timestamptz not null,
+  pasarela            text,
+  pasarela_sesion     text unique,
+  pasarela_url        text,
+  pasarela_pago       text,
+  requiere_revision   text,
+  creado              timestamptz not null default now(),
+  pagado_en           timestamptz,
+  actualizado         timestamptz not null default now(),
+  correo_estado       text not null default 'pendiente'
+                      check (correo_estado in ('pendiente','enviando','enviado','fallido','omitido')),
+  correo_intentos     int not null default 0,
+  correo_error        text,
+  correo_reclamado    timestamptz,
+  correo_enviado      timestamptz,
+  correo_proveedor_id text
+);
+create index if not exists pedidos_estado_reserva on pedidos (estado, reserva_expira);
+
+create table if not exists pedido_lineas (
+  pedido_id                uuid not null references pedidos(id) on delete cascade,
+  variante_id              text not null references variantes(id),
+  producto_nombre          text not null,
+  talla                    text not null,
+  imagen                   text,
+  cantidad                 int not null check (cantidad > 0),
+  precio_unitario_centavos int not null,
+  importe_centavos         int not null,
+  stock_descontado         boolean not null default false,
+  primary key (pedido_id, variante_id)
+);
+
+-- Eventos de la pasarela ya procesados (idempotencia del webhook).
+create table if not exists eventos_pasarela (
+  id        text primary key,
+  tipo      text not null,
+  recibido  timestamptz not null default now(),
+  resultado text
+);

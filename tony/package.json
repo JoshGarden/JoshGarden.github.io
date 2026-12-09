@@ -1,0 +1,16 @@
+{
+  "name": "tony-aguirre",
+  "private": true,
+  "type": "module",
+  "description": "Landing y tienda de Tony Aguirre. Estático + funciones de Vercel (api/).",
+  "scripts": {
+    "migrar": "node scripts/migrar.mjs",
+    "sembrar": "node scripts/sembrar-catalogo.mjs",
+    "local": "node scripts/servidor-local.mjs",
+    "prueba": "node pruebas/e2e.mjs"
+  },
+  "dependencies": {
+    "nodemailer": "10.6.1",
+    "pg": "8.23.1"
+  }
+}

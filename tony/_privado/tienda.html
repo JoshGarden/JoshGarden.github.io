@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Merch — Tony Aguirre</title>
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Bungee&family=Rubik+Beastly&display=swap">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .content{position:relative;z-index:3;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;
+    text-align:center;padding:clamp(120px,15vh,170px) 20px clamp(120px,16vh,200px)}
+  .avisos{display:flex;flex-direction:column;gap:8px;width:min(100%,760px);margin-bottom:clamp(16px,3vh,28px)}
+  .aviso{border:2px dashed var(--cream);background:rgba(0,0,0,.72);padding:10px 14px;font-weight:700;font-size:14px;letter-spacing:.06em;text-transform:uppercase}
+  .aviso.rojo{border-color:var(--red);color:#fff}
+  .hero-logo{width:min(18vw,30vh);min-width:150px;height:auto;filter:drop-shadow(0 0 30px rgba(227,20,27,.4))}
+  .drop{font-family:"Rubik Beastly","Bungee",sans-serif;font-weight:400;color:var(--cream);text-transform:uppercase;font-size:clamp(38px,4vw,80px);
+    line-height:.95;margin-top:12px;transform:skewX(-8deg);text-shadow:0 0 18px rgba(227,20,27,.45),0 3px 0 rgba(120,0,0,.6)}
+
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,48px);width:min(100%,1180px);margin-top:clamp(24px,4vh,48px)}
+  .prod{background:rgba(0,0,0,.66);border:2px solid rgba(255,42,42,.75);border-radius:14px;padding:18px 18px 20px;display:flex;flex-direction:column;align-items:center;
+    box-shadow:0 0 18px rgba(227,20,27,.25)}
+  .prod img{width:100%;aspect-ratio:1/1;object-fit:contain;filter:drop-shadow(0 0 10px rgba(255,30,30,.6))}
+  .prod h2{font-family:"Bungee",sans-serif;font-weight:400;font-size:clamp(18px,1.5vw,24px);margin-top:10px;text-transform:uppercase}
+  .precio{font-weight:700;font-size:20px;letter-spacing:.06em;margin-top:4px;color:var(--cream)}
+  fieldset{border:0;margin-top:14px;width:100%}
+  legend{font-weight:700;font-size:13px;letter-spacing:.2em;text-transform:uppercase;margin:0 auto 8px}
+  .tallas{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  .tallas label{position:relative}
+  .tallas input{position:absolute;opacity:0;inset:0;cursor:pointer}
+  .tallas span{display:grid;place-items:center;min-width:48px;height:44px;padding:0 10px;border:2px solid #fff;border-radius:8px;font-weight:700;font-size:16px;
+    background:rgba(0,0,0,.5);transition:background .2s,border-color .2s}
+  .tallas input:checked + span{background:var(--red);border-color:var(--red)}
+  .tallas input:focus-visible + span{outline:3px solid #fff;outline-offset:2px}
+  .tallas input:disabled + span{opacity:.35;text-decoration:line-through;cursor:not-allowed}
+  .fila{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:14px;flex-wrap:wrap}
+  .qty{display:inline-flex;align-items:center;border:2px solid #fff;border-radius:8px;overflow:hidden}
+  .qty button{width:44px;height:44px;background:rgba(0,0,0,.5);color:#fff;border:0;font-size:22px;cursor:pointer}
+  .qty button:disabled{opacity:.35;cursor:not-allowed}
+  .qty button:focus-visible{outline:3px solid #fff;outline-offset:-4px}
+  .qty output{min-width:40px;text-align:center;font-weight:700;font-size:18px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:.5em;min-height:44px;padding:.35em 1.3em;border:2px solid #ff2a2a;border-radius:12px;
+    background:rgba(40,0,0,.5);color:var(--cream);font-family:"Bungee",sans-serif;font-size:16px;text-transform:uppercase;cursor:pointer;
+    box-shadow:0 0 8px rgba(255,40,40,.8),inset 0 0 10px rgba(227,20,27,.45);transition:background .2s}
+  .btn:hover,.btn:focus-visible{background:rgba(227,20,27,.3);outline:none}
+  .btn:focus-visible{box-shadow:0 0 0 3px #fff,0 0 14px rgba(255,40,40,1)}
+  .btn[disabled]{opacity:.5;cursor:not-allowed}
+  .btn.full{width:100%}
+  .nota{min-height:1.3em;margin-top:8px;font-size:13px;font-weight:600;letter-spacing:.04em;color:var(--cream)}
+  .nota.mal{color:#ff6b6b}
+
+  .abrir-carrito{position:fixed;right:clamp(14px,2vw,28px);bottom:clamp(14px,2vw,28px);z-index:15;border-radius:40px;padding:.4em 1.4em;background:#000}
+  .abrir-carrito b{display:inline-grid;place-items:center;min-width:1.6em;height:1.6em;border-radius:1em;background:var(--red);color:#fff;font-size:.8em}
+
+  dialog{margin:0 0 0 auto;height:100%;max-height:100%;width:min(100%,480px);max-width:100%;border:0;border-left:2px solid var(--red);background:#070000;color:#fff;
+    padding:0;overflow:auto}
+  dialog::backdrop{background:rgba(0,0,0,.7)}
+  .panel{padding:22px 20px 40px;text-align:left}
+  .panel-cab{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .panel h2{font-family:"Bungee",sans-serif;font-weight:400;font-size:24px;text-transform:uppercase}
+  .cerrar{width:44px;height:44px;border:2px solid #fff;border-radius:50%;background:none;color:#fff;font-size:22px;cursor:pointer}
+  .cerrar:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+  .lineas{list-style:none;margin-top:16px;display:flex;flex-direction:column;gap:14px}
+  .linea{display:grid;grid-template-columns:64px 1fr auto;gap:12px;align-items:center;padding-bottom:14px;border-bottom:1px solid #3a0a0a}
+  .linea img{width:64px;height:64px;object-fit:contain}
+  .linea h3{font-size:16px;font-weight:700}
+  .linea .det{font-size:13px;color:var(--cream);margin-top:2px}
+  .linea .ctrl{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
+  .linea .qty button{width:36px;height:36px;font-size:18px}
+  .quitar{background:none;border:0;color:var(--cream);text-decoration:underline;font:600 13px "Archivo Narrow",sans-serif;cursor:pointer;min-height:36px}
+  .quitar:focus-visible{outline:2px solid #fff}
+  .linea .imp{font-weight:700;font-size:16px;white-space:nowrap}
+  .linea .problema{grid-column:2 / 4;color:#ff6b6b;font-size:13px;font-weight:600}
+  .vacio{margin-top:24px;color:var(--cream)}
+  .totales{margin-top:18px;display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:16px}
+  .totales .t{font-weight:700;font-size:20px;padding-top:6px;border-top:1px solid #5a1010}
+  .checkout{margin-top:22px;display:grid;gap:12px}
+  .checkout h3{font-family:"Bungee",sans-serif;font-weight:400;font-size:18px;text-transform:uppercase;margin-top:6px}
+  .campo{display:flex;flex-direction:column;gap:4px}
+  .campo label{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  .campo input{height:44px;padding:0 12px;background:#000;border:2px solid #fff;color:#fff;font:600 16px "Archivo Narrow",sans-serif;border-radius:6px}
+  .campo input:focus-visible{outline:none;border-color:var(--red);box-shadow:0 0 0 3px rgba(227,20,27,.5)}
+  .campo input[aria-invalid="true"]{border-color:#ff6b6b}
+  .campo .err{font-size:12px;color:#ff6b6b;min-height:0}
+  .dos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .letra{font-size:12px;color:rgba(244,235,221,.75);line-height:1.4}
+
+  @media (max-width:900px){ .grid{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  @media (max-aspect-ratio: 4/5), (max-width: 720px){
+    .content{padding-top:clamp(150px,20vh,190px)}
+    .grid{grid-template-columns:1fr;max-width:460px}
+    .hero-logo{width:min(56vw,320px)}
+    .drop{font-size:clamp(38px,11vw,64px)}
+    .dos{grid-template-columns:1fr}
+  }
+  @media (prefers-reduced-motion: reduce){ *{transition:none!important;animation:none!important} }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <header>
+    <a class="brand" href="index.html" aria-label="Tony Aguirre — inicio"><img src="assets/logo-tony.webp" alt="Tony Aguirre"></a>
+    <nav aria-label="Principal">
+      <ul>
+        <li><a href="index.html#musica">Música</a></li>
+        <li><a href="index.html#tazos">Tazos</a></li>
+        <li><a href="merch.html" class="active" aria-current="page">Merch</a></li>
+        <li><a href="index.html#archivo">Archivo</a></li>
+      </ul>
+    </nav>
+    <button class="burger" id="burger" aria-label="Menú" aria-expanded="false"><span></span><span></span><span></span></button>
+  </header>
+  <div class="drawer" id="drawer">
+    <a href="index.html#musica">Música</a><a href="index.html#tazos">Tazos</a><a href="merch.html">Merch</a><a href="index.html#archivo">Archivo</a>
+  </div>
+
+  <div class="floaters" id="floaters" aria-hidden="true">
+    <img class="fl" data-id="corazon" src="assets/tazo-corazon.webp" alt="">
+    <img class="fl" data-id="ta"      src="assets/tazo-ta.webp" alt="">
+    <img class="fl" data-id="espada"  src="assets/tazo-espada.webp" alt="">
+    <img class="fl" data-id="kmusic"  src="assets/tazo-kmusic.webp" alt="">
+  </div>
+
+  <main class="content">
+    <div class="avisos" id="avisos"></div>
+    <img class="hero-logo" src="assets/logo-tony.webp" alt="Tony Aguirre">
+    <h1 class="drop">Drop exclusivo</h1>
+    <div class="grid" id="grid" aria-busy="true"><p class="nota">Cargando…</p></div>
+  </main>
+</div>
+
+<button class="btn abrir-carrito" id="abrirCarrito" aria-haspopup="dialog" aria-controls="carrito">Carrito <b id="cuenta">0</b></button>
+
+<dialog id="carrito" aria-labelledby="carritoTitulo">
+  <div class="panel">
+    <div class="panel-cab">
+      <h2 id="carritoTitulo">Tu carrito</h2>
+      <button class="cerrar" id="cerrarCarrito" aria-label="Cerrar carrito">×</button>
+    </div>
+    <div id="carritoCuerpo" aria-live="polite"></div>
+    <form class="checkout" id="checkout" novalidate hidden>
+      <h3>Datos de envío</h3>
+      <div class="campo"><label for="c-nombre">Nombre completo</label><input id="c-nombre" name="nombre" autocomplete="name" required maxlength="120"><span class="err" id="e-nombre"></span></div>
+      <div class="dos">
+        <div class="campo"><label for="c-email">Correo</label><input id="c-email" name="email" type="email" inputmode="email" autocomplete="email" required maxlength="254"><span class="err" id="e-email"></span></div>
+        <div class="campo"><label for="c-telefono">Teléfono (opcional)</label><input id="c-telefono" name="telefono" type="tel" autocomplete="tel" maxlength="30"><span class="err" id="e-telefono"></span></div>
+      </div>
+      <div class="campo"><label for="c-calle">Calle y número</label><input id="c-calle" name="calle" autocomplete="address-line1" required maxlength="120"><span class="err" id="e-calle"></span></div>
+      <div class="dos">
+        <div class="campo"><label for="c-colonia">Colonia</label><input id="c-colonia" name="colonia" autocomplete="address-line2" required maxlength="120"><span class="err" id="e-colonia"></span></div>
+        <div class="campo"><label for="c-cp">Código postal</label><input id="c-cp" name="cp" autocomplete="postal-code" inputmode="numeric" required maxlength="12"><span class="err" id="e-cp"></span></div>
+      </div>
+      <div class="dos">
+        <div class="campo"><label for="c-ciudad">Ciudad</label><input id="c-ciudad" name="ciudad" autocomplete="address-level2" required maxlength="120"><span class="err" id="e-ciudad"></span></div>
+        <div class="campo"><label for="c-estado">Estado</label><input id="c-estado" name="estado" autocomplete="address-level1" required maxlength="120"><span class="err" id="e-estado"></span></div>
+      </div>
+      <div class="campo"><label for="c-pais">País</label><input id="c-pais" name="pais" autocomplete="country-name" required maxlength="120" value="México"><span class="err" id="e-pais"></span></div>
+      <div class="campo"><label for="c-referencias">Referencias (opcional)</label><input id="c-referencias" name="referencias" maxlength="200"><span class="err" id="e-referencias"></span></div>
+      <button class="btn full" id="pagar" type="submit">Continuar al pago</button>
+      <p class="nota" id="notaPago" role="status"></p>
+      <p class="letra">El pago se procesa en Stripe. Tu pedido solo se marca como pagado cuando Stripe nos lo confirma.</p>
+    </form>
+  </div>
+</dialog>
+
+<script>
+{
+const CLAVE = 'tony_carrito';
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let moneda = 'usd';
+const dinero = c => c == null ? '—' : new Intl.NumberFormat('es-MX', {style:'currency', currency: moneda.toUpperCase(), currencyDisplay:'code'}).format(c/100);
+const MOTIVOS = { agotado:'Agotado', stock_insuficiente:'No hay suficientes piezas', stock_sin_confirmar:'Existencias sin confirmar',
+  sin_precio:'Sin precio', no_disponible:'Ya no está disponible' };
+
+let catalogo = null, cotizacion = null, carrito = [];
+try { carrito = JSON.parse(localStorage.getItem(CLAVE) || '[]').filter(l => l && l.variante && l.cantidad > 0); } catch { carrito = []; }
+const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(carrito)); } catch {} };
+const cuenta = () => carrito.reduce((s, l) => s + l.cantidad, 0);
+
+async function api(ruta, opciones = {}) {
+  const r = await fetch(ruta, { headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, credentials: 'same-origin', ...opciones });
+  const d = await r.json().catch(() => ({}));
+  return { r, d };
+}
+
+/* ---------- avisos ---------- */
+function avisos() {
+  const a = ['<p class="aviso rojo">Vista previa privada · la tienda está cerrada al público</p>'];
+  if (catalogo.modo === 'prueba') a.push('<p class="aviso">Modo prueba · ningún pago es real</p>');
+  if (catalogo.productos.some(p => p.variantes.some(v => v.sin_confirmar))) a.push('<p class="aviso">Existencias sin confirmar · solo para probar el flujo</p>');
+  if (!catalogo.pago_disponible) a.push(`<p class="aviso">Pagos no configurados (${esc(catalogo.pago_motivo)}) · el pedido se registra sin cobro</p>`);
+  $('avisos').innerHTML = a.join('');
+}
+
+/* ---------- catálogo ---------- */
+function pintarCatalogo() {
+  const g = $('grid');
+  g.innerHTML = catalogo.productos.map(p => {
+    const precios = [...new Set(p.variantes.map(v => v.precio_centavos))];
+    return `<article class="prod" data-p="${esc(p.id)}">
+      <img src="${esc(p.imagen)}" alt="${esc(p.nombre)}">
+      <h2>${esc(p.nombre)}</h2>
+      <p class="precio">${precios.length === 1 ? dinero(precios[0]) : 'Desde ' + dinero(Math.min(...precios))}</p>
+      <fieldset><legend>Talla</legend><div class="tallas">
+        ${p.variantes.map((v, i) => `<label><input type="radio" name="t-${esc(p.id)}" value="${esc(v.id)}" ${v.disponible ? '' : 'disabled'} ${i === 0 && v.disponible ? '' : ''}
+          aria-label="Talla ${esc(v.talla)}${v.disponible ? '' : ' (' + esc(MOTIVOS[v.motivo] || 'no disponible') + ')'}"><span>${esc(v.talla)}</span></label>`).join('')}
+      </div></fieldset>
+      <div class="fila">
+        <div class="qty" role="group" aria-label="Cantidad">
+          <button type="button" data-d="-1" aria-label="Quitar una pieza">−</button><output aria-live="polite">1</output><button type="button" data-d="1" aria-label="Agregar una pieza">+</button>
+        </div>
+        <button type="button" class="btn agregar">Agregar</button>
+      </div>
+      <p class="nota" role="status"></p>
+    </article>`;
+  }).join('');
+  g.removeAttribute('aria-busy');
+  g.querySelectorAll('.prod').forEach(card => {
+    const p = catalogo.productos.find(x => x.id === card.dataset.p);
+    const out = card.querySelector('output'), nota = card.querySelector('.nota');
+    const elegida = () => p.variantes.find(v => v.id === card.querySelector('input:checked')?.value);
+    const maxDe = v => v ? v.max : 10;
+    card.querySelectorAll('.qty button').forEach(b => b.addEventListener('click', () => {
+      const n = Math.min(maxDe(elegida()), Math.max(1, Number(out.value || out.textContent) + Number(b.dataset.d)));
+      out.textContent = n;
+    }));
+    card.querySelectorAll('input[type=radio]').forEach(r => r.addEventListener('change', () => {
+      nota.textContent = ''; nota.className = 'nota';
+      out.textContent = Math.min(Number(out.textContent), maxDe(elegida()));
+    }));
+    card.querySelector('.agregar').addEventListener('click', () => {
+      const v = elegida();
+      if (!v) { nota.textContent = 'Elige una talla'; nota.className = 'nota mal'; card.querySelector('input:not(:disabled)')?.focus(); return; }
+      const n = Number(out.textContent);
+      const ya = carrito.find(l => l.variante === v.id);
+      if (ya) ya.cantidad = Math.min(10, ya.cantidad + n); else carrito.push({ variante: v.id, cantidad: n });
+      guardar(); actualizar();
+      nota.textContent = `Agregaste ${n} × ${p.nombre} talla ${v.talla}`; nota.className = 'nota';
+    });
+  });
+}
+
+/* ---------- carrito ---------- */
+async function actualizar() {
+  $('cuenta').textContent = cuenta();
+  if (!carrito.length) { cotizacion = null; pintarCarrito(); return; }
+  const { r, d } = await api('/api/tienda/cotizar', { method: 'POST', body: JSON.stringify({ lineas: carrito }) });
+  if (!r.ok) { cotizacion = null; $('carritoCuerpo').innerHTML = `<p class="nota mal">${esc(d.mensaje || 'No se pudo calcular el carrito')}</p>`; $('checkout').hidden = true; return; }
+  cotizacion = d; moneda = d.moneda || moneda;
+  pintarCarrito();
+}
+
+function pintarCarrito() {
+  const cuerpo = $('carritoCuerpo');
+  if (!carrito.length || !cotizacion) {
+    cuerpo.innerHTML = '<p class="vacio">Tu carrito está vacío.</p>'; $('checkout').hidden = true; return;
+  }
+  const c = cotizacion;
+  cuerpo.innerHTML = `<ul class="lineas">${c.lineas.map(l => `<li class="linea" data-v="${esc(l.variante)}">
+      <img src="${esc(l.imagen || 'assets/logo-tony.webp')}" alt="">
+      <div><h3>${esc(l.producto || 'Artículo')}</h3><p class="det">Talla ${esc(l.talla || '—')} · ${dinero(l.precio_centavos)} c/u</p>
+        <div class="ctrl"><div class="qty" role="group" aria-label="Cantidad de ${esc(l.producto)} talla ${esc(l.talla)}">
+          <button type="button" data-d="-1" aria-label="Quitar una pieza" ${l.cantidad <= 1 ? 'disabled' : ''}>−</button><output>${l.cantidad}</output>
+          <button type="button" data-d="1" aria-label="Agregar una pieza" ${l.disponible && l.cantidad >= l.max ? 'disabled' : ''}>+</button></div>
+          <button type="button" class="quitar">Eliminar</button></div></div>
+      <span class="imp">${l.disponible ? dinero(l.importe_centavos) : '—'}</span>
+      ${l.disponible ? '' : `<p class="problema">${esc(MOTIVOS[l.motivo] || 'No disponible')}${l.max ? ` · máximo ${l.max}` : ''}</p>`}
+    </li>`).join('')}</ul>
+    <div class="totales"><span>Subtotal</span><span>${dinero(c.subtotal_centavos)}</span>
+      <span>${esc(c.envio_descripcion)}</span><span>${dinero(c.envio_centavos)}</span>
+      <span class="t">Total</span><span class="t">${dinero(c.total_centavos)}</span></div>`;
+  cuerpo.querySelectorAll('.linea').forEach(li => {
+    const v = li.dataset.v, linea = carrito.find(x => x.variante === v);
+    li.querySelectorAll('.qty button').forEach(b => b.addEventListener('click', () => {
+      linea.cantidad = Math.max(1, Math.min(10, linea.cantidad + Number(b.dataset.d))); guardar(); actualizar();
+    }));
+    li.querySelector('.quitar').addEventListener('click', () => {
+      carrito = carrito.filter(x => x.variante !== v); guardar(); actualizar(); $('cerrarCarrito').focus();
+    });
+  });
+  $('checkout').hidden = false;
+  $('pagar').disabled = c.problemas.length > 0;
+  $('notaPago').textContent = c.problemas.length ? 'Quita o ajusta los artículos marcados para continuar.' : '';
+  $('notaPago').className = c.problemas.length ? 'nota mal' : 'nota';
+}
+
+const dlg = $('carrito');
+$('abrirCarrito').addEventListener('click', () => { dlg.showModal(); actualizar(); });
+$('cerrarCarrito').addEventListener('click', () => dlg.close());
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+dlg.addEventListener('close', () => $('abrirCarrito').focus());
+
+/* ---------- checkout ---------- */
+$('checkout').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = new FormData(e.target), val = k => String(f.get(k) || '').trim();
+  document.querySelectorAll('.campo .err').forEach(x => x.textContent = '');
+  document.querySelectorAll('.campo input').forEach(x => x.removeAttribute('aria-invalid'));
+  const cliente = { nombre: val('nombre'), email: val('email'), telefono: val('telefono'),
+    direccion: { calle: val('calle'), colonia: val('colonia'), cp: val('cp'), ciudad: val('ciudad'), estado: val('estado'), pais: val('pais'), referencias: val('referencias') } };
+  const btn = $('pagar'), nota = $('notaPago');
+  btn.disabled = true; nota.className = 'nota'; nota.textContent = 'Preparando tu pedido…';
+  try {
+    const { r, d } = await api('/api/tienda/pedido', { method: 'POST', body: JSON.stringify({ lineas: carrito, cliente }) });
+    if (r.status === 201) {
+      carrito = []; guardar();
+      if (d.pagar_url) { nota.textContent = 'Te llevamos a Stripe…'; location.href = d.pagar_url; return; }
+      location.href = `/pedido?f=${encodeURIComponent(d.folio)}&t=${encodeURIComponent(d.token)}&sinpago=1`; return;
+    }
+    if (r.status === 422 && d.errores) {
+      let primero = null;
+      for (const [k, m] of Object.entries(d.errores)) {
+        const i = $('c-' + k); if (i) { i.setAttribute('aria-invalid', 'true'); primero = primero || i; }
+        const s = $('e-' + k); if (s) s.textContent = m;
+      }
+      primero?.focus();
+    } else if (r.status === 409) {
+      await actualizar();
+    }
+    nota.className = 'nota mal'; nota.textContent = d.mensaje || 'No se pudo crear el pedido.';
+  } catch { nota.className = 'nota mal'; nota.textContent = 'Sin conexión. Intenta de nuevo.'; }
+  btn.disabled = Boolean(cotizacion?.problemas?.length);
+});
+
+/* ---------- menú ---------- */
+const b = $('burger');
+b.addEventListener('click', () => { const o = document.body.classList.toggle('menu-open'); b.setAttribute('aria-expanded', o); });
+document.querySelectorAll('.drawer a').forEach(a => a.addEventListener('click', () => { document.body.classList.remove('menu-open'); b.setAttribute('aria-expanded', false); }));
+
+/* ---------- arranque ---------- */
+(async () => {
+  const { r, d } = await api('/api/tienda/catalogo');
+  if (!r.ok) { $('grid').innerHTML = `<p class="nota mal">${esc(d.mensaje || 'La tienda no está disponible.')}</p>`; return; }
+  catalogo = d; moneda = d.moneda || moneda;
+  avisos(); pintarCatalogo(); actualizar();
+})();
+}
+</script>
+<script>
+window.FLOAT_LAYOUT = {
+  wide: { corazon:{x:6,y:16,w:6,rot:-22}, ta:{x:94,y:16,w:6,rot:18}, espada:{x:5,y:70,w:5.5,rot:22,far:true}, kmusic:{x:95,y:70,w:5.5,rot:-24,far:true} },
+  tall: { corazon:{x:12,y:20,w:16,rot:-22}, ta:{x:88,y:20,w:16,rot:18}, espada:{x:7,y:40,w:10,rot:22,far:true}, kmusic:{x:93,y:40,w:10,rot:-24,far:true} }
+};
+</script>
+<script src="stars.js"></script>
+<script src="floaters.js"></script>
+</body>
+</html>

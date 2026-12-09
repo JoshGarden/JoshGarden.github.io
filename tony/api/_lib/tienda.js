@@ -1,0 +1,249 @@
+import { q, tx } from './db.js';
+import { ErrorHttp } from './http.js';
+import { aleatorio, sha256, igual } from './seguridad.js';
+import { normalizarEmail } from './correo.js';
+
+export const MAX_POR_LINEA = 10;
+export const MAX_LINEAS = 20;
+export const MINUTOS_RESERVA = 31; // Stripe exige que la sesión dure al menos 30 min.
+
+export async function ajustesTienda(cliente = { query: q }) {
+  const r = await cliente.query(`select valor from ajustes where clave = 'tienda'`);
+  const v = r.rows[0]?.valor;
+  if (!v || !v.moneda || !Number.isInteger(v.envio_centavos)) {
+    throw new ErrorHttp(503, 'tienda_sin_configurar', 'La tienda aún no tiene moneda y envío configurados');
+  }
+  return { moneda: String(v.moneda).toLowerCase(), envio_centavos: v.envio_centavos, envio_descripcion: v.envio_descripcion || 'Envío por pedido' };
+}
+
+/** ¿Se puede vender esta variante en este modo? En real hacen falta existencias confirmadas. */
+function disponibilidad(v, modo, cantidad = 1) {
+  if (!v || !v.p_activo || !v.activo) return { ok: false, motivo: 'no_disponible' };
+  if (!Number.isInteger(v.precio_centavos)) return { ok: false, motivo: 'sin_precio' };
+  if (v.stock === null) {
+    return modo === 'prueba' ? { ok: true, sinConfirmar: true, max: MAX_POR_LINEA } : { ok: false, motivo: 'stock_sin_confirmar' };
+  }
+  if (v.stock < cantidad) return { ok: false, motivo: v.stock === 0 ? 'agotado' : 'stock_insuficiente', max: v.stock };
+  return { ok: true, max: Math.min(v.stock, MAX_POR_LINEA) };
+}
+
+export async function catalogo(modo) {
+  const ajustes = await ajustesTienda();
+  const r = await q(
+    `select p.id pid, p.nombre, p.imagen, p.descripcion, p.activo p_activo,
+            v.id, v.talla, v.precio_centavos, v.stock, v.activo
+       from productos p join variantes v on v.producto_id = p.id
+      where p.activo and v.activo
+      order by p.orden, p.id, v.orden`,
+  );
+  const productos = new Map();
+  for (const v of r.rows) {
+    if (!productos.has(v.pid)) productos.set(v.pid, { id: v.pid, nombre: v.nombre, imagen: v.imagen, descripcion: v.descripcion, variantes: [] });
+    const d = disponibilidad(v, modo);
+    productos.get(v.pid).variantes.push({
+      id: v.id, talla: v.talla, precio_centavos: v.precio_centavos,
+      disponible: d.ok, max: d.ok ? d.max : 0, sin_confirmar: Boolean(d.sinConfirmar), motivo: d.ok ? null : d.motivo,
+    });
+  }
+  return { ...ajustes, modo, productos: [...productos.values()] };
+}
+
+/** Normaliza el carrito recibido: ids válidos, cantidades enteras, líneas repetidas sumadas. */
+export function normalizarLineas(entrada) {
+  if (!Array.isArray(entrada)) throw new ErrorHttp(400, 'carrito_invalido', 'Carrito inválido');
+  const mapa = new Map();
+  for (const l of entrada) {
+    const id = typeof l?.variante === 'string' ? l.variante.trim() : '';
+    const n = Number(l?.cantidad);
+    if (!/^[a-z0-9-]{1,64}$/.test(id) || !Number.isInteger(n) || n < 1 || n > MAX_POR_LINEA) {
+      throw new ErrorHttp(400, 'linea_invalida', 'Hay un artículo inválido en el carrito');
+    }
+    mapa.set(id, (mapa.get(id) || 0) + n);
+  }
+  if (mapa.size === 0) throw new ErrorHttp(400, 'carrito_vacio', 'Tu carrito está vacío');
+  if (mapa.size > MAX_LINEAS) throw new ErrorHttp(400, 'demasiadas_lineas', 'Demasiados artículos distintos');
+  for (const [id, n] of mapa) if (n > MAX_POR_LINEA) throw new ErrorHttp(400, 'cantidad_maxima', `Máximo ${MAX_POR_LINEA} piezas por talla`, { variante: id });
+  return [...mapa].map(([variante, cantidad]) => ({ variante, cantidad }));
+}
+
+const LECTURA_VARIANTES = `select v.id, v.talla, v.precio_centavos, v.stock, v.activo,
+        p.id pid, p.nombre, p.imagen, p.activo p_activo
+   from variantes v join productos p on p.id = v.producto_id where v.id = any($1)`;
+
+/** Precios, existencias y sumas calculados SIEMPRE en el servidor. */
+export async function cotizar(entrada, modo) {
+  const lineasIn = normalizarLineas(entrada);
+  const ajustes = await ajustesTienda();
+  const r = await q(LECTURA_VARIANTES, [lineasIn.map(l => l.variante)]);
+  const porId = new Map(r.rows.map(v => [v.id, v]));
+  let subtotal = 0;
+  const problemas = [];
+  const lineas = lineasIn.map(({ variante, cantidad }) => {
+    const v = porId.get(variante);
+    const d = disponibilidad(v, modo, cantidad);
+    if (!d.ok) problemas.push({ variante, motivo: d.motivo, max: d.max ?? 0 });
+    const importe = d.ok ? v.precio_centavos * cantidad : 0;
+    subtotal += importe;
+    return {
+      variante, cantidad,
+      producto: v?.nombre ?? null, imagen: v?.imagen ?? null, talla: v?.talla ?? null,
+      precio_centavos: v?.precio_centavos ?? null, importe_centavos: importe,
+      disponible: d.ok, max: d.ok ? d.max : (d.max ?? 0), sin_confirmar: Boolean(d.sinConfirmar), motivo: d.ok ? null : d.motivo,
+    };
+  });
+  const envio = lineas.some(l => l.disponible) ? ajustes.envio_centavos : 0;
+  return {
+    modo, moneda: ajustes.moneda, envio_descripcion: ajustes.envio_descripcion,
+    lineas, subtotal_centavos: subtotal, envio_centavos: envio, total_centavos: subtotal + envio, problemas,
+  };
+}
+
+const CAMPOS_DIRECCION = ['calle', 'colonia', 'ciudad', 'estado', 'cp', 'pais', 'referencias'];
+
+export function validarCliente(c) {
+  const texto = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
+  const nombre = texto(c?.nombre, 120);
+  const email = String(c?.email ?? '').trim().slice(0, 254);
+  const telefono = texto(c?.telefono, 30);
+  const d = c?.direccion || {};
+  const direccion = Object.fromEntries(CAMPOS_DIRECCION.map(k => [k, texto(d[k], k === 'referencias' ? 200 : 120)]));
+  const errores = {};
+  if (nombre.length < 2) errores.nombre = 'Escribe tu nombre';
+  if (!emailValido(email)) errores.email = 'Escribe un correo válido';
+  if (telefono && !/^[+\d][\d\s().-]{6,}$/.test(telefono)) errores.telefono = 'Teléfono inválido';
+  for (const k of ['calle', 'colonia', 'ciudad', 'estado', 'cp', 'pais']) if (!direccion[k]) errores[k] = 'Requerido';
+  if (Object.keys(errores).length) throw new ErrorHttp(422, 'datos_invalidos', 'Revisa los datos de envío', { errores });
+  return { nombre, email, telefono: telefono || null, direccion };
+}
+
+export function emailValido(email) {
+  const e = normalizarEmail(email);
+  if (e.length > 254) return false;
+  const m = e.match(/^([^\s@"<>(),;:\\[\]]{1,64})@((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})$/);
+  return Boolean(m) && !m[1].startsWith('.') && !m[1].endsWith('.') && !m[1].includes('..');
+}
+
+const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function folioNuevo() {
+  const b = Buffer.from(aleatorio(8), 'base64url');
+  return 'TA-' + [...b.subarray(0, 6)].map(x => ALFABETO[x % ALFABETO.length]).join('');
+}
+
+/** Reserva existencias y crea el pedido en una sola transacción. */
+export async function crearPedido({ entrada, cliente, modo }) {
+  const lineasIn = normalizarLineas(entrada);
+  const token = aleatorio(24);
+  return tx(async c => {
+    const ajustes = await ajustesTienda(c);
+    const r = await c.query(LECTURA_VARIANTES + ' for update of v', [lineasIn.map(l => l.variante)]);
+    const porId = new Map(r.rows.map(v => [v.id, v]));
+    const lineas = [];
+    const problemas = [];
+    for (const { variante, cantidad } of lineasIn) {
+      const v = porId.get(variante);
+      const d = disponibilidad(v, modo, cantidad);
+      if (!d.ok) { problemas.push({ variante, motivo: d.motivo, max: d.max ?? 0 }); continue; }
+      lineas.push({
+        variante_id: v.id, producto_nombre: v.nombre, talla: v.talla, imagen: v.imagen, cantidad,
+        precio_unitario_centavos: v.precio_centavos, importe_centavos: v.precio_centavos * cantidad,
+        descontar: v.stock !== null,
+      });
+    }
+    if (problemas.length) throw new ErrorHttp(409, 'carrito_cambio', 'Algunos artículos ya no están disponibles', { problemas });
+    for (const l of lineas) {
+      if (l.descontar) await c.query('update variantes set stock = stock - $2 where id = $1', [l.variante_id, l.cantidad]);
+    }
+    const subtotal = lineas.reduce((s, l) => s + l.importe_centavos, 0);
+    const total = subtotal + ajustes.envio_centavos;
+    let pedido;
+    for (let intento = 0; !pedido; intento++) {
+      await c.query('savepoint folio');
+      try {
+        const p = await c.query(
+          `insert into pedidos (folio, token_hash, estado, modo, email, nombre, telefono, direccion,
+                               subtotal_centavos, envio_centavos, total_centavos, moneda, reserva_expira)
+           values ($1, $2, 'pendiente_pago', $3, $4, $5, $6, $7, $8, $9, $10, $11, now() + make_interval(mins => $12))
+           returning *`,
+          [folioNuevo(), sha256(token), modo, cliente.email, cliente.nombre, cliente.telefono, cliente.direccion,
+            subtotal, ajustes.envio_centavos, total, ajustes.moneda, MINUTOS_RESERVA],
+        );
+        pedido = p.rows[0];
+      } catch (e) {
+        if (e.code !== '23505' || intento > 3) throw e; // folio repetido: otro intento
+        await c.query('rollback to savepoint folio');
+      }
+    }
+    for (const l of lineas) {
+      await c.query(
+        `insert into pedido_lineas (pedido_id, variante_id, producto_nombre, talla, imagen, cantidad,
+                                    precio_unitario_centavos, importe_centavos, stock_descontado)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [pedido.id, l.variante_id, l.producto_nombre, l.talla, l.imagen, l.cantidad, l.precio_unitario_centavos, l.importe_centavos, l.descontar],
+      );
+    }
+    return { pedido, lineas, token };
+  });
+}
+
+/** Devuelve las existencias de un pedido pendiente y lo marca con `estadoFinal`. Idempotente. */
+export async function liberarPedido(pedidoId, estadoFinal = 'expirado', cliente) {
+  const trabajo = async c => {
+    const r = await c.query(
+      `update pedidos set estado = $2, actualizado = now() where id = $1 and estado = 'pendiente_pago' returning id`,
+      [pedidoId, estadoFinal],
+    );
+    if (!r.rowCount) return false;
+    await c.query(
+      `update variantes v set stock = v.stock + l.cantidad
+         from pedido_lineas l where l.pedido_id = $1 and l.variante_id = v.id and l.stock_descontado and v.stock is not null`,
+      [pedidoId],
+    );
+    await c.query('update pedido_lineas set stock_descontado = false where pedido_id = $1', [pedidoId]);
+    return true;
+  };
+  return cliente ? trabajo(cliente) : tx(trabajo);
+}
+
+/**
+ * Marca pagado a partir de una sesión de Stripe ya verificada. Comprueba importe, moneda y sesión.
+ * Si la reserva había vencido, intenta volver a tomar existencias; si no alcanzan, queda para revisión.
+ */
+export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moneda }) {
+  const r = await c.query('select * from pedidos where id = $1 for update', [pedidoId]);
+  const p = r.rows[0];
+  if (!p) return 'pedido_inexistente';
+  if (p.estado === 'pagado') return 'ya_pagado';
+  if (p.pasarela_sesion && p.pasarela_sesion !== sesionId) return 'sesion_distinta';
+  let revision = null;
+  if (total !== p.total_centavos || String(moneda).toLowerCase() !== p.moneda) revision = `importe ${total} ${moneda} ≠ ${p.total_centavos} ${p.moneda}`;
+  if (p.estado !== 'pendiente_pago') {
+    const lineas = await c.query('select * from pedido_lineas where pedido_id = $1', [pedidoId]);
+    for (const l of lineas.rows) {
+      const u = await c.query(
+        `update variantes set stock = stock - $2 where id = $1 and stock is not null and stock >= $2 returning id`,
+        [l.variante_id, l.cantidad],
+      );
+      if (u.rowCount) await c.query('update pedido_lineas set stock_descontado = true where pedido_id = $1 and variante_id = $2', [pedidoId, l.variante_id]);
+      else {
+        const s = await c.query('select stock from variantes where id = $1', [l.variante_id]);
+        if (s.rows[0]?.stock !== null) revision = (revision ? revision + '; ' : '') + `sin existencias para ${l.variante_id} tras vencer la reserva`;
+      }
+    }
+  }
+  await c.query(
+    `update pedidos set estado = 'pagado', pagado_en = now(), actualizado = now(),
+            pasarela = 'stripe', pasarela_sesion = $2, pasarela_pago = $3, requiere_revision = $4
+      where id = $1`,
+    [pedidoId, sesionId, pagoId, revision],
+  );
+  return revision ? 'pagado_con_revision' : 'pagado';
+}
+
+export async function leerPedido(folio, token) {
+  if (!/^TA-[A-Z0-9]{6}$/.test(String(folio || '')) || !token) throw new ErrorHttp(404, 'no_encontrado', 'Pedido no encontrado');
+  const r = await q('select * from pedidos where folio = $1', [folio]);
+  const p = r.rows[0];
+  if (!p || !igual(p.token_hash, sha256(token))) throw new ErrorHttp(404, 'no_encontrado', 'Pedido no encontrado');
+  const l = await q('select * from pedido_lineas where pedido_id = $1 order by producto_nombre, talla', [p.id]);
+  return { pedido: p, lineas: l.rows };
+}

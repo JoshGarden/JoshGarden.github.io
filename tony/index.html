@@ -38,6 +38,17 @@
   form.err{border-color:var(--red);animation:shake .4s}
   @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
   .msg{min-height:1.4em;margin-top:12px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--cream)}
+  .msg.bien{color:#fff}
+  .msg.mal{color:#ff6b6b}
+  form button[disabled]{opacity:.6;cursor:progress}
+  .trampa{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+  .aviso-datos{font-weight:500!important;font-size:12px!important;letter-spacing:.04em!important;text-transform:none!important;color:rgba(244,235,221,.7);margin-top:4px!important}
+  .cd-kicker{font-family:"Oswald","Arial Narrow",sans-serif;font-weight:600;font-size:clamp(12px,1vw,16px);letter-spacing:.3em;text-transform:uppercase;color:var(--cream);margin-top:clamp(4px,1vh,12px)}
+  .cd-fecha{font-weight:600;font-size:clamp(12px,.95vw,15px);letter-spacing:.12em;text-transform:uppercase;color:var(--cream);margin-top:.6em;min-height:1.3em}
+  .countdown[hidden]{display:none}
+  form input:focus-visible{outline:none}
+  form:focus-within{box-shadow:0 0 0 3px rgba(227,20,27,.55)}
+  form button:focus-visible{outline:3px solid #fff;outline-offset:-5px}
 
   .spacer{display:none}
   /* ---------- mobile / portrait ---------- */
@@ -88,79 +99,94 @@
     <h1 class="sr">Tony Aguirre</h1>
     <img class="hero-logo" src="assets/logo-tony.webp" alt="Tony Aguirre">
 
-    <div class="countdown" id="countdown" aria-live="off">
-      <div class="cd-unit"><span class="cd-num" data-k="mo">00</span><span class="cd-label">Meses</span></div><span class="cd-sep">:</span>
-      <div class="cd-unit"><span class="cd-num" data-k="d">00</span><span class="cd-label">Días</span></div><span class="cd-sep">:</span>
-      <div class="cd-unit"><span class="cd-num" data-k="h">00</span><span class="cd-label">Horas</span></div><span class="cd-sep">:</span>
-      <div class="cd-unit"><span class="cd-num" data-k="m">00</span><span class="cd-label">Minutos</span></div><span class="cd-sep">:</span>
+    <p class="cd-kicker" id="cdKicker">Próximo drop</p>
+    <div class="countdown" id="countdown" role="timer" aria-label="Cuenta regresiva al próximo drop" hidden>
+      <div class="cd-unit"><span class="cd-num" data-k="d">00</span><span class="cd-label">Días</span></div><span class="cd-sep" aria-hidden="true">:</span>
+      <div class="cd-unit"><span class="cd-num" data-k="h">00</span><span class="cd-label">Horas</span></div><span class="cd-sep" aria-hidden="true">:</span>
+      <div class="cd-unit"><span class="cd-num" data-k="m">00</span><span class="cd-label">Minutos</span></div><span class="cd-sep" aria-hidden="true">:</span>
       <div class="cd-unit"><span class="cd-num" data-k="s">00</span><span class="cd-label">Segundos</span></div>
     </div>
+    <p class="cd-fecha" id="cdFecha"></p>
 
-    <section class="waitlist">
-      <h2>Lista de espera</h2>
+    <section class="waitlist" id="lista" aria-labelledby="listaTitulo">
+      <h2 id="listaTitulo">Lista de espera</h2>
       <p>Deja tu correo electrónico y sé el primero en enterarte</p>
       <form id="form" novalidate>
         <label class="sr" for="email">Tu correo electrónico</label>
-        <input id="email" type="email" name="email" placeholder="Tu correo electrónico" autocomplete="email" required>
-        <button type="submit" aria-label="Enviar">
-          <svg viewBox="0 0 30 16" fill="none" stroke="#fff" stroke-width="2"><path d="M0 8h28M21 1l7 7-7 7"/></svg>
+        <input id="email" type="email" name="email" placeholder="Tu correo electrónico" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="msg">
+        <div class="trampa" aria-hidden="true"><label for="sitio">No llenes este campo</label><input id="sitio" name="sitio" type="text" tabindex="-1" autocomplete="off"></div>
+        <button type="submit" aria-label="Unirme a la lista de espera">
+          <svg viewBox="0 0 30 16" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M0 8h28M21 1l7 7-7 7"/></svg>
         </button>
       </form>
-      <div class="msg" id="msg" role="status"></div>
+      <div class="msg" id="msg" role="status" aria-live="polite"></div>
+      <p class="aviso-datos">Solo usaremos tu correo para avisarte del lanzamiento.</p>
     </section>
   </main>
 </div>
 
 <script>
-/* =================== CONFIG =================== */
-const CONFIG = {
-  // Fecha del lanzamiento (hora CDMX). Cámbiala aquí.
-  launchDate: "2027-05-15T00:00:00-06:00",
-  // Endpoint para guardar correos (Formspree, Mailchimp, Supabase, etc). Vacío = solo demo local.
-  formEndpoint: ""
-};
+/* =================== API =================== */
+// En Vercel (tonyaguirre.com.mx) la API vive en el mismo dominio; la copia de GitHub Pages la llama por URL absoluta.
+const API = /github\.io$/.test(location.hostname) ? 'https://tony-aguirre.vercel.app' : '';
 
 /* =================== COUNTDOWN =================== */
+// La fecha viene del servidor (DROP_AT). Sin fecha confirmada no se muestra ningún contador.
 (function(){
-  const target = new Date(CONFIG.launchDate);
-  const els = {}; document.querySelectorAll('.cd-num').forEach(e=>els[e.dataset.k]=e);
+  const box = document.getElementById('countdown'), fecha = document.getElementById('cdFecha');
+  const els = {}; box.querySelectorAll('.cd-num').forEach(e=>els[e.dataset.k]=e);
   const pad = n => String(Math.max(0,n)).padStart(2,'0');
+  let target = 0, desfase = 0, timer = 0;
   function tick(){
-    const now = new Date();
-    if (now >= target){ for (const k in els) els[k].textContent='00'; return; }
-    // calendar months first, then the remainder
-    let months = (target.getFullYear()-now.getFullYear())*12 + (target.getMonth()-now.getMonth());
-    let anchor = new Date(now); anchor.setMonth(anchor.getMonth()+months);
-    if (anchor > target){ months--; anchor = new Date(now); anchor.setMonth(anchor.getMonth()+months); }
-    let diff = Math.floor((target-anchor)/1000);
-    const d = Math.floor(diff/86400); diff -= d*86400;
-    const h = Math.floor(diff/3600); diff -= h*3600;
-    const m = Math.floor(diff/60); const s = diff - m*60;
-    els.mo.textContent=pad(months); els.d.textContent=pad(d); els.h.textContent=pad(h); els.m.textContent=pad(m); els.s.textContent=pad(s);
+    const resta = Math.max(0, Math.floor((target - (Date.now() + desfase)) / 1000));
+    const d = Math.floor(resta/86400), h = Math.floor(resta%86400/3600), m = Math.floor(resta%3600/60), s = resta%60;
+    els.d.textContent=pad(d); els.h.textContent=pad(h); els.m.textContent=pad(m); els.s.textContent=pad(s);
+    if (!resta){ clearInterval(timer); fecha.textContent = 'Muy pronto'; }
   }
-  tick(); setInterval(tick,1000);
+  fetch(API + '/api/config', {headers:{Accept:'application/json'}})
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(c => {
+      if (!c.drop){ fecha.textContent = 'Fecha por anunciar'; return; }
+      target = Date.parse(c.drop);
+      desfase = c.ahora ? Date.parse(c.ahora) - Date.now() : 0;
+      fecha.textContent = new Intl.DateTimeFormat('es-MX', {weekday:'long', day:'numeric', month:'long', hour:'2-digit', minute:'2-digit', hourCycle:'h23', timeZone:'America/Mexico_City'})
+        .format(new Date(target)) + ' h · hora CDMX';
+      box.hidden = false; tick(); timer = setInterval(tick, 1000);
+    })
+    .catch(() => { fecha.textContent = 'Fecha por anunciar'; });
 })();
 
 /* =================== WAITLIST =================== */
 (function(){
-  const form = document.getElementById('form'), input = document.getElementById('email'), msg = document.getElementById('msg');
+  const form = document.getElementById('form'), input = document.getElementById('email'), trampa = document.getElementById('sitio'),
+        btn = form.querySelector('button'), msg = document.getElementById('msg');
+  const decir = (texto, tipo) => { msg.textContent = texto; msg.className = 'msg' + (tipo ? ' ' + tipo : ''); };
+  const sacudir = () => { form.classList.remove('err'); void form.offsetWidth; form.classList.add('err'); };
   form.addEventListener('submit', async e=>{
     e.preventDefault();
+    if (btn.disabled) return;
     const v = input.value.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)){
-      form.classList.remove('err'); void form.offsetWidth; form.classList.add('err');
-      msg.textContent = 'Escribe un correo válido'; return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) || v.length > 254){
+      sacudir(); input.setAttribute('aria-invalid','true'); decir('Escribe un correo válido', 'mal'); input.focus(); return;
     }
-    form.classList.remove('err');
+    input.removeAttribute('aria-invalid'); form.classList.remove('err');
+    btn.disabled = true; decir('Enviando…');
     try{
-      if (CONFIG.formEndpoint){
-        const r = await fetch(CONFIG.formEndpoint,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({email:v})});
-        if (!r.ok) throw 0;
+      const r = await fetch(API + '/api/suscribir', {method:'POST', headers:{'Content-Type':'application/json', Accept:'application/json'},
+        body: JSON.stringify({email:v, sitio:trampa.value})});
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.estado === 'nuevo'){
+        input.value = '';
+        decir(d.correo === 'enviado' ? 'Listo. Te enviamos una confirmación a tu correo.' : 'Listo. Ya estás en la lista de espera.', 'bien');
+      } else if (r.ok && d.estado === 'existente'){
+        input.value = ''; decir('Ese correo ya estaba en la lista.', 'bien');
+      } else if (r.status === 422){
+        sacudir(); input.setAttribute('aria-invalid','true'); decir(d.mensaje || 'Escribe un correo válido', 'mal');
       } else {
-        try{ const l = JSON.parse(localStorage.getItem('ta_waitlist')||'[]'); l.push(v); localStorage.setItem('ta_waitlist',JSON.stringify(l)); }catch(_){}
+        decir(d.mensaje || 'No se pudo registrar. Intenta de nuevo.', 'mal');
       }
-      input.value=''; msg.textContent = 'Listo. Eres de los primeros.';
-    }catch(_){ msg.textContent = 'No se pudo enviar, intenta de nuevo'; }
+    }catch(_){ decir('Sin conexión. Intenta de nuevo.', 'mal'); }
+    finally{ btn.disabled = false; }
   });
 })();
 

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Tu pedido — Tony Aguirre</title>
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Bungee&family=Rubik+Beastly&display=swap">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .content{position:relative;z-index:3;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;padding:clamp(130px,16vh,180px) 20px 120px}
+  .caja{width:min(100%,640px);background:rgba(0,0,0,.78);border:2px solid var(--red);border-radius:14px;padding:clamp(20px,3vw,32px);box-shadow:0 0 24px rgba(227,20,27,.3)}
+  h1{font-family:"Bungee",sans-serif;font-weight:400;font-size:clamp(24px,3vw,34px);text-transform:uppercase}
+  .folio{margin-top:4px;font-weight:700;letter-spacing:.12em;color:var(--cream)}
+  .estado{display:inline-block;margin-top:14px;padding:6px 14px;border-radius:30px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border:2px solid #fff}
+  .estado.pagado{background:#0f5a2a;border-color:#2fd06a}
+  .estado.pendiente_pago{background:#3a2a00;border-color:#ffc23a}
+  .estado.expirado,.estado.cancelado{background:#2a2a2a;border-color:#999}
+  .mensaje{margin-top:14px;font-size:16px;line-height:1.5}
+  .aviso{margin-top:14px;border:2px dashed var(--cream);padding:8px 12px;font-weight:700;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+  ul{list-style:none;margin-top:18px;display:flex;flex-direction:column;gap:12px}
+  li{display:grid;grid-template-columns:56px 1fr auto;gap:12px;align-items:center;border-bottom:1px solid #3a0a0a;padding-bottom:12px}
+  li img{width:56px;height:56px;object-fit:contain}
+  .det{font-size:13px;color:var(--cream)}
+  .tot{margin-top:14px;display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+  .tot .t{font-weight:700;font-size:20px;border-top:1px solid #5a1010;padding-top:6px}
+  .envio{margin-top:16px;font-size:14px;color:var(--cream);line-height:1.5}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin-top:18px;padding:.35em 1.3em;border:2px solid #ff2a2a;border-radius:12px;
+    background:rgba(40,0,0,.5);color:var(--cream);font-family:"Bungee",sans-serif;font-size:16px;text-transform:uppercase}
+  .btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <header>
+    <a class="brand" href="index.html" aria-label="Tony Aguirre — inicio"><img src="assets/logo-tony.webp" alt="Tony Aguirre"></a>
+    <nav aria-label="Principal"><ul><li><a href="merch.html">Merch</a></li></ul></nav>
+  </header>
+  <main class="content">
+    <section class="caja" id="caja" aria-live="polite"><p>Cargando tu pedido…</p></section>
+  </main>
+</div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const u = new URL(location.href), f = u.searchParams.get('f'), t = u.searchParams.get('t');
+const regreso = u.searchParams.has('regreso'), cancelado = u.searchParams.has('cancelado'), sinpago = u.searchParams.has('sinpago');
+let intentos = 0;
+
+function pintar(p) {
+  const dinero = c => new Intl.NumberFormat('es-MX', {style:'currency', currency: p.moneda.toUpperCase(), currencyDisplay:'code'}).format(c/100);
+  const hora = d => new Intl.DateTimeFormat('es-MX', {hour:'2-digit', minute:'2-digit', timeZone:'America/Mexico_City'}).format(new Date(d));
+  let mensaje = '';
+  if (p.estado === 'pagado') mensaje = 'Stripe confirmó tu pago. Te avisaremos cuando tu pedido salga a envío.';
+  else if (p.estado === 'pendiente_pago' && regreso) mensaje = 'Estamos esperando la confirmación de Stripe. Esta página se actualiza sola; no cierres ni vuelvas a pagar.';
+  else if (p.estado === 'pendiente_pago' && cancelado) mensaje = `Cancelaste el pago. Apartamos tus piezas hasta las ${hora(p.reserva_expira)} (hora CDMX).`;
+  else if (p.estado === 'pendiente_pago' && !p.pagar_url) mensaje = 'Pedido registrado SIN cobro: los pagos todavía no están habilitados en la tienda.';
+  else if (p.estado === 'pendiente_pago') mensaje = `Tu pedido está apartado hasta las ${hora(p.reserva_expira)} (hora CDMX) mientras completas el pago.`;
+  else mensaje = 'Este pedido ya no está activo. Si quieres las piezas, arma un pedido nuevo.';
+  const d = p.direccion || {};
+  $('caja').innerHTML = `
+    <h1>Tu pedido</h1>
+    <p class="folio">${esc(p.folio)}</p>
+    <span class="estado ${esc(p.estado)}">${esc(p.estado_texto)}</span>
+    ${p.modo === 'prueba' ? '<p class="aviso">Modo prueba · no se realizó ningún cobro real</p>' : ''}
+    <p class="mensaje">${esc(mensaje)}</p>
+    <ul>${p.lineas.map(l => `<li><img src="${esc(l.imagen || 'assets/logo-tony.webp')}" alt="">
+      <div><strong>${esc(l.producto)}</strong><p class="det">Talla ${esc(l.talla)} · ${l.cantidad} × ${dinero(l.precio_centavos)}</p></div>
+      <span>${dinero(l.importe_centavos)}</span></li>`).join('')}</ul>
+    <div class="tot"><span>Subtotal</span><span>${dinero(p.subtotal_centavos)}</span><span>Envío</span><span>${dinero(p.envio_centavos)}</span>
+      <span class="t">Total</span><span class="t">${dinero(p.total_centavos)}</span></div>
+    <p class="envio">Envío a: ${esc(p.nombre)} · ${esc([d.calle, d.colonia, d.cp, d.ciudad, d.estado, d.pais].filter(Boolean).join(', '))}</p>
+    ${p.pagar_url && !regreso ? `<a class="btn" href="${esc(p.pagar_url)}">${cancelado ? 'Volver a intentar el pago' : 'Completar el pago'}</a>` : ''}
+    ${p.estado !== 'pendiente_pago' || !p.pagar_url ? '<a class="btn" href="merch.html">Volver a la tienda</a>' : ''}`;
+  if (p.estado === 'pendiente_pago' && regreso && intentos < 60) { intentos++; setTimeout(cargar, 3000); }
+  else if (p.estado === 'pendiente_pago' && regreso) $('caja').insertAdjacentHTML('beforeend', '<p class="mensaje">Aún no recibimos la confirmación. Si se te cobró, te escribiremos; no hace falta pagar de nuevo.</p>');
+}
+
+async function cargar() {
+  try {
+    const r = await fetch(`/api/tienda/pedido?f=${encodeURIComponent(f || '')}&t=${encodeURIComponent(t || '')}`, { headers: { Accept: 'application/json' } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { $('caja').innerHTML = `<h1>Pedido no encontrado</h1><p class="mensaje">${esc(d.mensaje || 'Revisa el enlace.')}</p><a class="btn" href="merch.html">Ir a la tienda</a>`; return; }
+    pintar(d.pedido);
+  } catch { $('caja').innerHTML = '<p class="mensaje">Sin conexión. Recarga la página.</p>'; }
+}
+cargar();
+}
+</script>
+<script src="stars.js"></script>
+</body>
+</html>

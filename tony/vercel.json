@@ -1,0 +1,31 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": ".",
+  "functions": {
+    "api/pagina-merch.js": { "includeFiles": "{merch.html,_privado/**}" },
+    "api/pagina-pedido.js": { "includeFiles": "{merch.html,_privado/**}" }
+  },
+  "crons": [{ "path": "/api/cron/reintentos", "schedule": "*/15 * * * *" }],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "X-Frame-Options": "DENY",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+        "Strict-Transport-Security": "max-age=31536000"
+      },
+      "continue": true
+    },
+    { "src": "/(_privado|db|scripts|pruebas|node_modules)(/.*)?", "status": 404 },
+    { "src": "/api/_lib(/.*)?", "status": 404 },
+    { "src": "/(package\\.json|package-lock\\.json|vercel\\.json|README\\.md|\\.gitignore|\\.vercelignore)", "status": 404 },
+    { "src": "/merch(\\.html)?/?", "dest": "/api/pagina-merch" },
+    { "src": "/tienda(\\.html)?/?", "dest": "/api/pagina-merch" },
+    { "src": "/pedido(\\.html)?/?", "dest": "/api/pagina-pedido" },
+    { "handle": "filesystem" }
+  ]
+}

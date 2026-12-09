@@ -1,0 +1,72 @@
+import crypto from 'node:crypto';
+import { q } from './db.js';
+import { ErrorHttp } from './http.js';
+
+export const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex');
+export const hmac = (clave, s) => crypto.createHmac('sha256', clave).update(String(s)).digest('hex');
+export const aleatorio = (bytes = 24) => crypto.randomBytes(bytes).toString('base64url');
+
+export function igual(a, b) {
+  const A = Buffer.from(String(a ?? '')), B = Buffer.from(String(b ?? ''));
+  return A.length === B.length && crypto.timingSafeEqual(A, B);
+}
+
+export function ipHash(ip) {
+  const sal = process.env.HASH_SAL;
+  if (!sal) throw new Error('HASH_SAL no configurada');
+  return hmac(sal, ip).slice(0, 32);
+}
+
+/** Cuenta una petición para `clave`; devuelve false si supera `max` en la ventana de `segundos`. */
+export async function limitar(clave, max, segundos) {
+  const r = await q(
+    `insert into limites (clave, ventana, conteo) values ($1, now(), 1)
+     on conflict (clave) do update set
+       conteo  = case when limites.ventana < now() - make_interval(secs => $2) then 1 else limites.conteo + 1 end,
+       ventana = case when limites.ventana < now() - make_interval(secs => $2) then now() else limites.ventana end
+     returning conteo`,
+    [clave, segundos],
+  );
+  return r.rows[0].conteo <= max;
+}
+
+export function leerCookie(request, nombre) {
+  const c = request.headers.get('cookie') || '';
+  for (const parte of c.split(';')) {
+    const i = parte.indexOf('=');
+    if (i > 0 && parte.slice(0, i).trim() === nombre) return decodeURIComponent(parte.slice(i + 1).trim());
+  }
+  return null;
+}
+
+/* ---------- Vista previa privada de la tienda ---------- */
+const COOKIE = 'tony_preview';
+
+export function esPreview(request) {
+  const clave = process.env.PREVIEW_KEY;
+  if (!clave) return false;
+  const valor = leerCookie(request, COOKIE);
+  if (!valor) return false;
+  const [exp, firma] = valor.split('.');
+  if (!exp || !firma || Number(exp) < Date.now() / 1000) return false;
+  return igual(firma, hmac(clave, 'preview:' + exp));
+}
+
+export function claveDePreviewValida(valor) {
+  const clave = process.env.PREVIEW_KEY;
+  return Boolean(clave && valor && igual(valor, clave));
+}
+
+export function cookiePreview(dias = 7) {
+  const exp = Math.floor(Date.now() / 1000) + dias * 86400;
+  const firma = hmac(process.env.PREVIEW_KEY, 'preview:' + exp);
+  return `${COOKIE}=${exp}.${firma}; Path=/; Max-Age=${dias * 86400}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export const merchAbierta = () => process.env.MERCH_ESTADO === 'abierta';
+
+/** La tienda solo responde si está abierta al público o si quien pide tiene la vista previa. */
+export function exigirTienda(request) {
+  if (merchAbierta() || esPreview(request)) return;
+  throw new ErrorHttp(403, 'tienda_cerrada', 'La tienda todavía no abre');
+}
