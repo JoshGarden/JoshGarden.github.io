@@ -5,7 +5,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-process.env.DROP_AT ||= '2026-12-13T00:00:00-06:00';
 process.env.SITIO_URL ||= 'https://tonyaguirre.com.mx';
 const { correoSuscripcion } = await import('../api/_lib/plantillas.js');
 

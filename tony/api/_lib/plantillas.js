@@ -30,14 +30,15 @@ const TEXTO = `'Archivo Narrow','Arial Narrow','Helvetica Neue',Arial,sans-serif
 export function partesDrop() {
   const iso = fechaDrop();
   if (!iso) return null;
-  const f = new Intl.DateTimeFormat('es-MX', {
-    timeZone: 'America/Mexico_City', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date(iso));
+  const timeZone = 'America/Mexico_City';
+  const f = new Intl.DateTimeFormat('es-MX', { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    .formatToParts(new Date(iso));
   const p = Object.fromEntries(f.map(x => [x.type, x.value]));
+  // «7:00 PM»: Intl separa con un espacio estrecho que algunos clientes de correo no pintan.
+  const hora = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).replace(/\s/g, ' ');
   return {
-    diaSemana: p.weekday, dia: p.day, mes: p.month, anio: p.year, hora: `${p.hour}:${p.minute}`,
-    largo: `${p.weekday} ${p.day} de ${p.month} de ${p.year}, ${p.hour}:${p.minute} h (hora de la Ciudad de México)`,
+    diaSemana: p.weekday, dia: p.day, mes: p.month, anio: p.year, hora,
+    largo: `${p.weekday} ${p.day} de ${p.month} de ${p.year}, ${hora} (hora de la Ciudad de México)`,
   };
 }
 
@@ -106,7 +107,7 @@ export function correoSuscripcion(fila) {
   const img = imagenes();
   const asunto = 'Ya estás en la lista · Tony Aguirre';
   const pre = d
-    ? `Registramos tu correo. El próximo drop llega el ${d.diaSemana} ${d.dia} de ${d.mes} a las ${d.hora} h, hora CDMX.`
+    ? `Registramos tu correo. El próximo drop llega el ${d.diaSemana} ${d.dia} de ${d.mes} a las ${d.hora}, hora CDMX.`
     : 'Registramos tu correo en la lista de espera de Tony Aguirre.';
 
   const bloqueFecha = d ? `
@@ -114,7 +115,7 @@ export function correoSuscripcion(fila) {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.caja}" style="background:${C.caja};border:2px solid ${C.rojo}">
     <tr><td align="center" style="padding:22px 18px 8px;font-family:${TITULAR};font-size:13px;line-height:16px;font-weight:600;letter-spacing:.32em;text-transform:uppercase;color:${C.crema}">Próximo drop</td></tr>
     <tr><td align="center" class="fecha-dia" style="padding:0 18px;font-family:${TITULAR};font-size:54px;line-height:58px;font-weight:700;text-transform:uppercase;color:${C.rojo}">${esc(d.dia)} ${esc(d.mes.slice(0, 3))}</td></tr>
-    <tr><td align="center" style="padding:6px 18px 4px;font-family:${TITULAR};font-size:18px;line-height:24px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${C.blanco}">${esc(d.diaSemana)} · ${esc(d.hora)} h</td></tr>
+    <tr><td align="center" style="padding:6px 18px 4px;font-family:${TITULAR};font-size:18px;line-height:24px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${C.blanco}">${esc(d.diaSemana)} · ${esc(d.hora)}</td></tr>
     <tr><td align="center" style="padding:0 18px 22px;font-family:${TEXTO};font-size:13px;line-height:18px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:${C.crema}">Hora de la Ciudad de México · ${esc(d.anio)}</td></tr>
   </table>
 </td></tr>` : '';

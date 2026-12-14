@@ -1,11 +1,11 @@
 import { manejar, ipDe } from './_lib/http.js';
 import { claveDePreviewValida, cookiePreview, esPreview, ipHash, limitar, merchAbierta } from './_lib/seguridad.js';
-import { html, leerPagina } from './_lib/paginas.js';
+import { aLaLanding, html, leerPagina } from './_lib/paginas.js';
 
 /*
  * /merch: la tienda solo se sirve si está abierta (MERCH_ESTADO=abierta) o con la cookie de vista previa.
  * /merch?acceso=<PREVIEW_KEY> deja la cookie (7 días) y redirige quitando la clave de la URL.
- * Cualquier otro caso recibe el aviso público del próximo drop.
+ * Cualquier otro caso regresa a la landing, también cuando el contador llega a cero.
  */
 export const GET = manejar(async request => {
   const url = new URL(request.url);
@@ -22,5 +22,5 @@ export const GET = manejar(async request => {
   if (merchAbierta() || esPreview(request)) {
     return html(await leerPagina('_privado/tienda.html'), { privada: !merchAbierta() });
   }
-  return html(await leerPagina('merch.html'));
+  return aLaLanding();
 });

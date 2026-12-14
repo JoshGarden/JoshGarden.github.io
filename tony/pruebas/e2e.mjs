@@ -22,10 +22,11 @@ if (motivo) {
 const { default: http } = await import('node:http');
 const { default: crypto } = await import('node:crypto');
 const { spawn } = await import('node:child_process');
+const { readFile } = await import('node:fs/promises');
 const { default: assert } = await import('node:assert/strict');
 const { default: pg } = await import('pg');
 
-const P_PRUEBA = 5330, P_RESEND = 5331, P_STRIPE = 5332, P_REAL = 5333;
+const P_PRUEBA = 5330, P_RESEND = 5331, P_STRIPE = 5332, P_REAL = 5333, P_CERO = 5334;
 const BASE = `http://localhost:${P_PRUEBA}`, BASE_REAL = `http://localhost:${P_REAL}`;
 const WHSEC = 'whsec_prueba_local';
 const PREVIEW = 'clave-preview-local';
@@ -70,7 +71,7 @@ const pedidoDe = async folio => (await db.query('select * from pedidos where fol
 const envBase = {
   ...process.env, DATABASE_URL: DB,
   HASH_SAL: 'sal-local', PREVIEW_KEY: PREVIEW, CRON_SECRET: 'cron-local', ADMIN_KEY: 'admin-local',
-  DROP_AT: '2026-12-13T00:00:00-06:00', MERCH_ESTADO: 'cerrada',
+  DROP_AT: '2026-12-18T19:00:00-06:00', MERCH_ESTADO: 'cerrada',
   CORREO_ACTIVO: '1', CORREO_REMITENTE: 'Tony Aguirre <compra@tonyaguirre.com.mx>', CORREO_SOLO_A: 'a@prueba.test,b@prueba.test,hola@tonyaguirre.com.mx,nadie@tonyaguirre.com.mx', CORREO_RESPONDER_A: 'compra@tonyaguirre.com.mx',
   RESEND_API_KEY: 're_local', RESEND_API_BASE: `http://localhost:${P_RESEND}`,
   STRIPE_API_BASE: `http://localhost:${P_STRIPE}`, STRIPE_WEBHOOK_SECRET: WHSEC,
@@ -112,11 +113,24 @@ const cliente = { nombre: 'Israel Prueba', email: 'a@prueba.test', telefono: '+5
 try {
   console.log('Landing y lista de espera');
   {
+    const landing = await (await pedir('/')).text();
+    assert.match(landing, /id="form"/); assert.match(landing, /id="countdown"/);
+    assert.doesNotMatch(landing, /<nav|burger|drawer|merch|tienda|#musica|#tazos|#archivo/i);
+    assert.deepEqual(landing.match(/<a [^>]*href="[^"]*"/g), ['<a class="brand" href="./"']);
+    ok('landing: contador y formulario, sin menú ni enlaces a otras secciones');
+    const { fechaDrop } = await import('../api/_lib/seguridad.js');
+    const previo = process.env.DROP_AT;
+    delete process.env.DROP_AT; assert.equal(fechaDrop(), '2026-12-19T01:00:00.000Z');
+    process.env.DROP_AT = 'mañana'; assert.equal(fechaDrop(), null);
+    if (previo === undefined) delete process.env.DROP_AT; else process.env.DROP_AT = previo;
+    ok('sin DROP_AT se usa el 18 dic 7:00 PM CDMX; con un valor inválido no se muestra fecha');
+  }
+  {
     const r = await pedir('/api/config');
     const d = await r.json();
-    assert.equal(d.drop, '2026-12-13T06:00:00.000Z'); assert.equal(d.merch, 'cerrada');
+    assert.equal(d.drop, '2026-12-19T01:00:00.000Z'); assert.equal(d.merch, 'cerrada');
     assert.equal(r.headers.get('cache-control'), 'no-store');
-    ok('config: drop 13 dic 00:00 CDMX, merch cerrada y sin caché (el desfase de reloj no se atrasa)');
+    ok('config: drop 18 dic 7:00 PM CDMX, merch cerrada y sin caché (el desfase de reloj no se atrasa)');
   }
   {
     assert.equal((await pedir('/api/suscribir', { metodo: 'POST', cuerpo: { email: 'a@prueba.test' }, origen: '' })).status, 403);
@@ -136,15 +150,15 @@ try {
     ok('alta nueva guardada + confirmación enviada una vez');
     const m = resend.llamadas[0];
     assert.equal(m.asunto, 'Ya estás en la lista · Tony Aguirre'); assert.equal(m.responder, 'compra@tonyaguirre.com.mx');
-    for (const t of ['Ya estás', 'en la lista', 'Registramos', 'a@prueba.test', 'Próximo drop', '13 dic', 'domingo · 00:00 h', 'Hora de la Ciudad de México · 2026',
+    for (const t of ['Ya estás', 'en la lista', 'Registramos', 'a@prueba.test', 'Próximo drop', '18 dic', 'viernes · 7:00 PM', 'Hora de la Ciudad de México · 2026',
       'Ver la cuenta regresiva', 'alt="TONY AGUIRRE"', 'https://tonyaguirre.com.mx/assets/correo/hero.jpg', 'https://tonyaguirre.com.mx/assets/correo/tazos.jpg',
-      'display:none', 'El próximo drop llega el domingo 13 de diciembre a las 00:00 h, hora CDMX', '<!--[if mso]>', 'max-width:600px']) assert.ok(m.html.includes(t), t);
+      'display:none', 'El próximo drop llega el viernes 18 de diciembre a las 7:00 PM, hora CDMX', '<!--[if mso]>', 'max-width:600px']) assert.ok(m.html.includes(t), t);
     assert.doesNotMatch(m.html, /\.webp|src="http:|src="https?:\/\/localhost|acceso anticipado|compra disponible|ya puedes comprar|tienda abierta/i);
     for (const src of m.html.match(/<img [^>]*>/g)) { assert.match(src, /src="https:\/\//); assert.match(src, /alt="/); assert.match(src, /width="\d+"/); }
     assert.match(m.texto, /YA ESTÁS EN LA LISTA/); assert.match(m.texto, /Registramos a@prueba\.test/);
-    assert.match(m.texto, /Próximo drop: domingo 13 de diciembre de 2026, 00:00 h \(hora de la Ciudad de México\)/);
+    assert.match(m.texto, /Próximo drop: viernes 18 de diciembre de 2026, 7:00 PM \(hora de la Ciudad de México\)/);
     assert.match(m.texto, /http:\/\/localhost:5330/); assert.doesNotMatch(m.texto, /</);
-    ok('confirmación: asunto, preheader, fecha del drop 13 dic 00:00 CDMX, CTA, imágenes JPG por HTTPS con alt y ancho, versión texto; sin WebP ni promesas de compra');
+    ok('confirmación: asunto, preheader, fecha del drop 18 dic 7:00 PM CDMX, CTA, imágenes JPG por HTTPS con alt y ancho, versión texto; sin WebP ni promesas de compra');
     for (const ruta of ['/assets/correo/hero.jpg', '/assets/correo/tazos.jpg', '/assets/correo/logo.jpg']) {
       const r = await pedir(ruta); assert.equal(r.status, 200, ruta); assert.equal(r.headers.get('content-type'), 'image/jpeg', ruta);
     }
@@ -224,12 +238,29 @@ try {
 
   console.log('Merch cerrada');
   {
-    const aviso = await (await pedir('/merch')).text();
-    assert.match(aviso, /La tienda todavía no abre/); assert.doesNotMatch(aviso, /Continuar al pago/);
-    const mala = await pedir('/merch?acceso=incorrecta');
-    assert.equal(mala.status, 200); assert.equal(mala.headers.get('set-cookie'), null);
-    for (const ruta of ['/merch.html', '/tienda', '/pedido']) assert.match(await (await pedir(ruta)).text(), /La tienda todavía no abre/);
-    ok('/merch, /merch.html, /tienda y /pedido sin acceso (o con clave mala) → aviso público, sin cookie');
+    const regresa = async (ruta, base) => {
+      const r = await pedir(ruta, { base });
+      assert.equal(r.status, 302, ruta); assert.equal(r.headers.get('location'), '/', ruta);
+      assert.equal(r.headers.get('set-cookie'), null, ruta); assert.equal(r.headers.get('cache-control'), 'no-store', ruta);
+      assert.equal(await r.text(), '', ruta);
+    };
+    const variantes = ['merch', 'tienda', 'pedido'].flatMap(x => [`/${x}`, `/${x}/`, `/${x}.html`, `/${x}.html/`, `/${x}/index.html`]);
+    for (const ruta of [...variantes, '/merch?acceso=incorrecta', '/pedido?f=TA-AAAAAA&t=x']) await regresa(ruta);
+    ok('merch, tienda y pedido (con barra, .html, index.html o clave mala) → 302 a la landing, sin contenido ni cookie');
+    const srvCero = await arrancar(P_CERO, { DROP_AT: '2020-01-01T00:00:00-06:00' });
+    try {
+      const base = `http://localhost:${P_CERO}`;
+      for (const ruta of variantes) await regresa(ruta, base);
+      assert.equal((await jsonDe(await pedir('/api/config', { base }))).d.merch, 'cerrada');
+      assert.equal((await pedir('/api/tienda/catalogo', { base })).status, 403);
+      assert.equal((await pedir('/api/tienda/pedido', { base, metodo: 'POST', cuerpo: { lineas: [] } })).status, 403);
+    } finally { srvCero.kill(); }
+    ok('con el contador en cero la tienda sigue cerrada: páginas a la landing y API 403');
+    for (const x of ['merch', 'tienda', 'pedido']) for (const [f, destino] of [[`${x}.html`, './'], [`${x}/index.html`, '../']]) {
+      const t = await readFile(new URL(`../${f}`, import.meta.url), 'utf8');
+      assert.ok(t.includes(`location.replace('${destino}')`) && t.includes(`url=${destino}"`), f); assert.doesNotMatch(t, /muy pronto|playera|assets\//i, f);
+    }
+    ok('copia estática de GitHub Pages: merch, tienda y pedido solo regresan a la landing');
     for (const ruta of ['/_privado/tienda.html', '/_privado/pedido.html', '/api/_lib/db.js', '/package.json', '/db/esquema.sql', '/scripts/migrar.mjs', '/pruebas/e2e.mjs', '/vercel.json']) {
       assert.equal((await pedir(ruta)).status, 404, ruta);
     }

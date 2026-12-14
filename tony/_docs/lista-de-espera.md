@@ -28,7 +28,7 @@ El formulario solo pide el correo, así que no se guarda nombre ni ningún otro 
 
 - **Plantilla**: `api/_lib/plantillas.js` → `correoSuscripcion`.
 - **Imágenes**: `assets/correo/*.jpg`, compuestas con los assets reales del sitio. Se sirven por HTTPS desde `tonyaguirre.com.mx`.
-- **Fecha del drop**: sale de `DROP_AT`, igual que la cuenta regresiva.
+- **Fecha del drop**: sale de `DROP_AT`, igual que la cuenta regresiva. Si la variable no existe, se usa la de `DROP_POR_DEFECTO` en `api/_lib/seguridad.js`. Cambiar `DROP_AT` en Vercel requiere volver a desplegar.
 - **Vista previa**: `_docs/vista-correo/`, regenerable con `node scripts/vista-correo.mjs _docs/vista-correo ../../assets/correo`. No envía nada.
 - **Envío de prueba controlado** (no toca el registro ni reenvía a la lista):
 

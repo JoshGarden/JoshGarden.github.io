@@ -8,6 +8,9 @@ export async function leerPagina(relativa) {
   return cache.get(relativa);
 }
 
+/** Con la tienda cerrada, sus páginas regresan a la landing. Temporal y sin caché: se podrá abrir después. */
+export const aLaLanding = () => new Response(null, { status: 302, headers: { location: '/', 'cache-control': 'no-store' } });
+
 export function html(texto, { privada = false, extra = {} } = {}) {
   return new Response(texto, {
     status: 200,

@@ -68,21 +68,8 @@
 <body>
 <div class="stage" id="stage">
   <header>
-    <a class="brand" href="index.html" aria-label="Tony Aguirre"><img src="assets/logo-tony.webp" alt="Tony Aguirre"></a>
-    <nav aria-label="Principal">
-      <ul>
-        <li><a href="#musica">Música</a></li>
-        <li><a href="#tazos">Tazos</a></li>
-        <li><a href="merch.html">Merch</a></li>
-        <li><a href="#archivo">Archivo</a></li>
-      </ul>
-    </nav>
-    <button class="burger" id="burger" aria-label="Menú" aria-expanded="false"><span></span><span></span><span></span></button>
+    <a class="brand" href="./" aria-label="Tony Aguirre"><img src="assets/logo-tony.webp" alt="Tony Aguirre"></a>
   </header>
-
-  <div class="drawer" id="drawer">
-    <a href="#musica">Música</a><a href="#tazos">Tazos</a><a href="merch.html">Merch</a><a href="#archivo">Archivo</a>
-  </div>
 
   <div class="floaters" id="floaters" aria-hidden="true">
     <img class="fl" data-id="corazon" src="assets/tazo-corazon.webp" alt="">
@@ -149,8 +136,9 @@ const API = /github\.io$/.test(location.hostname) ? 'https://tony-aguirre.vercel
       if (!c.drop){ fecha.textContent = 'Fecha por anunciar'; return; }
       target = Date.parse(c.drop);
       desfase = c.ahora ? Date.parse(c.ahora) - Date.now() : 0;
-      fecha.textContent = new Intl.DateTimeFormat('es-MX', {weekday:'long', day:'numeric', month:'long', hour:'2-digit', minute:'2-digit', hourCycle:'h23', timeZone:'America/Mexico_City'})
-        .format(new Date(target)) + ' h · hora CDMX';
+      const cdmx = (idioma, opciones) => new Intl.DateTimeFormat(idioma, {...opciones, timeZone:'America/Mexico_City'}).format(new Date(target));
+      fecha.textContent = cdmx('es-MX', {weekday:'long', day:'numeric', month:'long'}).replace(',', '') + ' · '
+        + cdmx('en-US', {hour:'numeric', minute:'2-digit'}).replace(/\s/g, ' ') + ' · hora CDMX';
       box.hidden = false; tick(); timer = setInterval(tick, 1000);
     })
     .catch(() => { fecha.textContent = 'Fecha por anunciar'; });
@@ -188,13 +176,6 @@ const API = /github\.io$/.test(location.hostname) ? 'https://tony-aguirre.vercel
     }catch(_){ decir('Sin conexión. Intenta de nuevo.', 'mal'); }
     finally{ btn.disabled = false; }
   });
-})();
-
-/* =================== MENU =================== */
-(function(){
-  const b = document.getElementById('burger');
-  b.addEventListener('click',()=>{ const o=document.body.classList.toggle('menu-open'); b.setAttribute('aria-expanded',o); });
-  document.querySelectorAll('.drawer a').forEach(a=>a.addEventListener('click',()=>{document.body.classList.remove('menu-open');b.setAttribute('aria-expanded',false);}));
 })();
 
 </script>
