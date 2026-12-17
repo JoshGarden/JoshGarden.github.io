@@ -4,7 +4,7 @@ import { actualizarEnvio, detalleAdmin, pendientesAdmin, validarEnvio } from '..
 
 /*
  * Preparación y envío de pedidos. Authorization: Bearer ADMIN_KEY.
- *   GET  /api/admin/envio              → pedidos pagados por entregar (sin datos personales)
+ *   GET  /api/admin/envio              → pedidos reales pagados por entregar, ?modo=prueba solo simulaciones
  *   GET  /api/admin/envio?folio=TA-…   → detalle para surtir (dirección y contacto)
  *   POST /api/admin/envio {folio, estado, paqueteria?, guia?, rastreo_url?, nota?, corregir?}
  * No envía correos: el comprador ve el cambio en su enlace /mi-pedido.
@@ -16,8 +16,9 @@ const autorizar = async request => {
 
 export const GET = manejar(async request => {
   await autorizar(request);
-  const folio = new URL(request.url).searchParams.get('folio');
-  return json(folio ? { ok: true, pedido: await detalleAdmin(folio) } : { ok: true, pedidos: await pendientesAdmin() });
+  const params = new URL(request.url).searchParams;
+  const folio = params.get('folio');
+  return json(folio ? { ok: true, pedido: await detalleAdmin(folio) } : { ok: true, pedidos: await pendientesAdmin(params.get('modo') ?? 'real') });
 });
 
 export const POST = manejar(async request => {

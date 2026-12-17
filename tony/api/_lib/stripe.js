@@ -9,6 +9,10 @@ export function pasarela() {
   const clave = process.env.STRIPE_SECRET_KEY;
   if (!clave) return { disponible: false, modo: 'prueba', motivo: 'sin_clave' };
   const live = /^(sk|rk)_live_/.test(clave);
+  if (!live && !/^(sk|rk)_test_/.test(clave)) return { disponible: false, modo: 'prueba', motivo: 'clave_invalida' };
+  if (live && process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') {
+    return { disponible: false, modo: 'real', motivo: 'entorno_no_productivo' };
+  }
   if (live && process.env.PAGOS_REALES !== '1') return { disponible: false, modo: 'real', motivo: 'live_bloqueada' };
   return { disponible: true, modo: live ? 'real' : 'prueba', clave };
 }
@@ -24,7 +28,8 @@ function aFormulario(obj, prefijo = '', out = new URLSearchParams()) {
 }
 
 async function llamar(ruta, { metodo = 'POST', cuerpo, idem } = {}) {
-  const { clave } = pasarela();
+  const { clave, disponible } = pasarela();
+  if (!disponible || !clave) throw new Error('Stripe no disponible en este entorno');
   const base = (process.env.STRIPE_API_BASE || 'https://api.stripe.com').replace(/\/$/, '');
   const r = await fetch(`${base}${ruta}`, {
     method: metodo,

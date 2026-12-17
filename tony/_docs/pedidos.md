@@ -37,7 +37,8 @@ Estado al 17 dic 2026. Este documento no contiene claves.
 Autorización: `Authorization: Bearer $ADMIN_KEY`. No envía correos: el comprador ve el cambio en su enlace.
 
 ```bash
-# Pagados por entregar (sin datos personales)
+# Solo pagos reales por entregar, sin datos personales. Para revisar las simulaciones,
+# usar /api/admin/envio?modo=prueba con la misma autenticación.
 curl -s https://tonyaguirre.com.mx/api/admin/envio -H "Authorization: Bearer $ADMIN_KEY"
 # Detalle para surtir (dirección, teléfono, piezas e historial)
 curl -s "https://tonyaguirre.com.mx/api/admin/envio?folio=TA-XXXXXX" -H "Authorization: Bearer $ADMIN_KEY"

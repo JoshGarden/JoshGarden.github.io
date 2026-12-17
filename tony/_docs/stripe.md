@@ -28,8 +28,8 @@ Este documento no contiene claves; los valores reales se capturan solo en Vercel
   - Solo devuelve piezas si la sesión es la del pedido, su `livemode` coincide y está `expired` sin pago.
   - Si Stripe dice pagada pero no llegó el webhook, la marca para conciliar.
 - **Modos**:
-  - Con `sk_test_…` el pedido es «prueba» y nunca toca inventario real.
-  - Con `sk_live_…` / `rk_live_…` el pedido es «real», pero solo si además `PAGOS_REALES=1`. Sin eso, la clave live se bloquea.
+  - Con `rk_test_…` o `sk_test_…` el pedido es de prueba. No descuenta inventario. El correo lleva la marca «Prueba sin cobro» y el folio no aparece en la lista de envíos reales.
+  - Con `sk_live_…` / `rk_live_…` el pedido es «real», pero solo si además `PAGOS_REALES=1`. En Vercel solo se admite esa clave en producción. El acceso de vista previa no permite apartar ni pagar antes de abrir la tienda.
 
 ## 2. Webhook a registrar en Stripe (Developers → Webhooks → Add endpoint)
 
@@ -78,7 +78,7 @@ node --test pruebas/drop.test.mjs
 DATABASE_URL=postgres://…@localhost:…/tony_pruebas node pruebas/e2e.mjs
 ```
 
-Las cuatro pruebas de apertura y las 67 comprobaciones del flujo incluyen los casos de importe/moneda ausentes, `livemode` incorrecto, conciliación, enlace firmado del pedido, correo de pago, envío administrativo y la tienda abierta al público con configuración incompleta o completa.
+Las cuatro pruebas de apertura y las 70 comprobaciones del flujo incluyen los casos de importe/moneda ausentes, `livemode` incorrecto, conciliación, enlace firmado del pedido, correo de pago, envío administrativo y la tienda abierta al público con configuración incompleta o completa.
 
 ## 5. Antes de abrir ventas
 

@@ -84,7 +84,7 @@ function arrancar(puerto, extra) {
   return new Promise(ok => p.stdout.on('data', d => String(d).includes('Tony local') && ok(p)));
 }
 const srv = await arrancar(P_PRUEBA, { STRIPE_SECRET_KEY: 'sk_test_local' });
-const srvReal = await arrancar(P_REAL, { STRIPE_SECRET_KEY: 'sk_live_simulada', PAGOS_REALES: '1' });
+const srvReal = await arrancar(P_REAL, { MERCH_ESTADO: 'abierta', DROP_AT: '2020-01-01T00:00:00Z', STRIPE_SECRET_KEY: 'sk_live_simulada', PAGOS_REALES: '1' });
 
 let n = 0, ipN = 0;
 const ok = nombre => console.log(`  ✓ ${++n}. ${nombre}`);
@@ -474,6 +474,7 @@ try {
     const crudo = resend.llamadas.at(-1);
     const m = { ...crudo, html: crudo.html.replace(/\u00a0/g, ' '), texto: crudo.texto.replace(/\u00a0/g, ' ') };
     assert.equal(m.para, cliente.email); assert.equal(m.idem, `pedidos-${p.id}`);
+    assert.ok(m.asunto.startsWith('[Prueba sin cobro]') && m.html.includes('Simulación sin cobro ni envío.'));
     const e = enlaceDe(m.texto);
     assert.deepEqual([e.f, e.t], [pedido1.folio, tokenEsperado(p.id)]);
     assert.ok(m.html.includes(`href="https://tonyaguirre.com.mx/mi-pedido#f=${pedido1.folio}&amp;t=${e.t}"`));
@@ -561,8 +562,13 @@ try {
     assert.deepEqual(hist, ['preparando', 'enviado', 'preparando', 'entregado']);
     ok('preparando → enviado (paquetería, guía y rastreo) → corrección explícita → entregado: el comprador ve solo etapas registradas con fecha; historial guardado; sin correos');
     const lista = (await jsonDe(await admin('/api/admin/envio'))).d.pedidos;
-    assert.ok(lista.length >= 1); assert.equal(lista.some(x => x.folio === folio), false);
-    assert.equal(JSON.stringify(lista).includes('@'), false);
+    assert.deepEqual(lista, []);
+    const pruebas = (await jsonDe(await admin('/api/admin/envio?modo=prueba'))).d.pedidos;
+    assert.ok(pruebas.length >= 1 && pruebas.every(x => x.modo === 'prueba'));
+    assert.equal(pruebas.some(x => x.folio === folio), false);
+    assert.equal(JSON.stringify(pruebas).includes('@'), false);
+    assert.equal((await admin('/api/admin/envio?modo=todos')).status, 422);
+    ok('los pagos de prueba no aparecen en la cola real de envíos');
     const det = (await jsonDe(await admin(`/api/admin/envio?folio=${folio}`))).d.pedido;
     assert.equal(det.cliente.direccion.calle, 'Calle 1'); assert.equal(det.cliente.telefono, cliente.telefono); assert.equal(det.historial.length, 4);
     ok('admin: lista de pagados por entregar sin datos personales; detalle por folio con dirección y teléfono para surtir');
@@ -630,6 +636,23 @@ try {
     const completo = { PEDIDOS_CLAVE, STRIPE_WEBHOOK_SECRET: 'whsec_x', CORREO_ACTIVO: '1', CORREO_REMITENTE: 'Tony <compra@tonyaguirre.com.mx>', RESEND_API_KEY: 're_x' };
     const live = { disponible: true, modo: 'real' }, test = { disponible: true, modo: 'prueba' };
     assert.deepEqual(con(completo, true, live), []);
+    const { pasarela } = await import('../api/_lib/stripe.js');
+    assert.ok(con({ ...completo, MERCH_ESTADO: 'cerrada' }, false, live).includes('apertura de ventas'));
+    process.env.STRIPE_SECRET_KEY = 'rk_live_simulada';
+    process.env.PAGOS_REALES = '1';
+    process.env.VERCEL_ENV = 'preview';
+    assert.equal(pasarela().disponible, false);
+    assert.ok(con(completo, false, pasarela()).includes('clave de prueba para este entorno'));
+    process.env.STRIPE_SECRET_KEY = 'rk_test_simulada';
+    assert.equal(pasarela().disponible, true);
+    assert.equal(pasarela().modo, 'prueba');
+    process.env.STRIPE_SECRET_KEY = 'pk_test_incorrecta';
+    assert.equal(pasarela().disponible, false);
+    ok('las vistas previas no pueden usar claves live de Vercel ni cobrar con Merch cerrada');
+    for (const k of ['STRIPE_SECRET_KEY', 'PAGOS_REALES', 'VERCEL_ENV', 'MERCH_ESTADO']) {
+      if (guardado[k] === undefined) delete process.env[k];
+      else process.env[k] = guardado[k];
+    }
     assert.ok(con({ ...completo, PEDIDOS_CLAVE: 'corta' }, true, live).includes('PEDIDOS_CLAVE'));
     assert.ok(con({ ...completo, PEDIDOS_CLAVE: '' }, false, test).includes('PEDIDOS_CLAVE'));
     assert.ok(con({ ...completo, STRIPE_WEBHOOK_SECRET: '' }, true, live).includes('STRIPE_WEBHOOK_SECRET'));
@@ -670,6 +693,11 @@ try {
       assert.equal((await webhook('checkout.session.completed', sesionPagada(pr), { livemode: true })).d.resultado, 'pagado');
       const m = resend.llamadas.at(-1); assert.equal(resend.llamadas.length, n0 + 1); assert.doesNotMatch(m.html, /Modo prueba/);
       assert.equal((await vistaDe(real.d.folio, enlaceDe(m.texto).t)).pago.estado, 'pagado');
+      assert.equal(m.asunto, `Pago recibido · pedido ${real.d.folio}`);
+      const reales = (await jsonDe(await admin('/api/admin/envio'))).d.pedidos;
+      assert.ok(reales.some(x => x.folio === real.d.folio) && reales.every(x => x.modo === 'real'));
+      assert.ok(!JSON.stringify(reales).includes('@'));
+      ok('los pedidos reales pagados sí aparecen para surtir, sin etiquetas de prueba');
       ok('Merch abierta con configuración completa: compra pública real, stock apartado, 409 al agotarse, pago confirmado y correo con su enlace');
       await db.query(`update variantes set stock = null`); await cobertura(null);
     } finally { srvPub.kill(); srvPubReal.kill(); }

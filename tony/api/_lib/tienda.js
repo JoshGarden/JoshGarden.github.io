@@ -138,6 +138,10 @@ export function cpValido(cp, pais) {
 export function faltantesCompra({ publico, pasarela }) {
   const f = [];
   if (!pedidosClaveLista()) f.push('PEDIDOS_CLAVE');
+  if (pasarela.motivo === 'entorno_no_productivo') f.push('clave de prueba para este entorno');
+  if (pasarela.motivo === 'clave_invalida') f.push('clave de Stripe inválida');
+  // Una cookie de vista previa no autoriza apartar mercancía ni cobrar antes de la apertura.
+  if (!publico && pasarela.modo === 'real' && !merchAbierta()) f.push('apertura de ventas');
   if (pasarela.motivo === 'live_bloqueada') f.push('PAGOS_REALES');
   if (pasarela.modo === 'real' && !process.env.STRIPE_WEBHOOK_SECRET) f.push('STRIPE_WEBHOOK_SECRET');
   if (publico) {

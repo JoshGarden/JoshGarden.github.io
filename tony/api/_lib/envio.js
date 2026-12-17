@@ -145,10 +145,11 @@ export async function detalleAdmin(folio) {
 }
 
 /** Pedidos pagados que faltan por entregar, sin datos personales. */
-export async function pendientesAdmin() {
+export async function pendientesAdmin(modo = 'real') {
+  if (!['real', 'prueba'].includes(modo)) throw new ErrorHttp(422, 'modo_invalido', 'Elige real o prueba');
   const r = await q(
-    `select * from pedidos where estado = 'pagado' and requiere_revision is null and coalesce(envio_estado, 'pendiente') <> 'entregado'
-      order by pagado_en limit 200`,
+    `select * from pedidos where modo = $1 and estado = 'pagado' and requiere_revision is null and coalesce(envio_estado, 'pendiente') <> 'entregado'
+      order by pagado_en limit 200`, [modo],
   );
   return r.rows.map(resumenAdmin);
 }
