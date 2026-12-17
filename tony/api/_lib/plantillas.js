@@ -1,4 +1,5 @@
 import { fechaDrop } from './seguridad.js';
+import { enlacePedido } from './tienda.js';
 
 /*
  * Plantillas de correo. HTML pensado para Gmail, Outlook (escritorio y web) y Apple Mail:
@@ -21,6 +22,7 @@ const imagenes = () => {
   return /^https:\/\//.test(s) && !/localhost|127\.0\.0\.1/.test(s) ? s : 'https://tonyaguirre.com.mx';
 };
 const dominio = () => sitio().replace(/^https?:\/\//, '');
+const SITIO_OFICIAL_CORREO = 'https://tonyaguirre.com.mx';
 
 const C = { rojo: '#e3141b', crema: '#f4ebdd', blanco: '#ffffff', gris: '#9b918a', fondo: '#000000', caja: '#0d0101', borde: '#5a1010' };
 const TITULAR = `'Oswald','Arial Narrow','Helvetica Neue',Arial,sans-serif`;
@@ -159,26 +161,77 @@ ${pie(fila.email)}`);
   return { para: fila.email, asunto, html, texto };
 }
 
+const nombrePais = c => { try { return new Intl.DisplayNames(['es'], { type: 'region' }).of(c) || c; } catch { return c; } };
+const fechaCdmx = d => new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(d)).replace(/\s/g, ' ');
+
+/**
+ * Confirmación de pago. Solo se construye para pedidos que Stripe confirmó y que cuadraron (webhook o cron con el mismo
+ * reclamo e idempotencia). El enlace al estado se vuelve a firmar en cada intento: nunca se guarda el token en claro.
+ * No promete avisos de envío: el estado de preparación y la guía se consultan en el enlace cuando se registran.
+ */
 export function correoPedidoPagado(pedido, lineas) {
+  const enlace = enlacePedido(pedido);
+  const m = c => dinero(c, pedido.moneda);
   const asunto = `Pago recibido · pedido ${pedido.folio}`;
+  const d = pedido.direccion || {};
+  const destino = [d.calle, d.colonia, [d.cp, d.ciudad].filter(Boolean).join(' '), d.estado, nombrePais(d.pais)].filter(Boolean);
+  const piezas = lineas.reduce((n, l) => n + l.cantidad, 0);
+  const pagado = pedido.pagado_en ? fechaCdmx(pedido.pagado_en) : null;
+  const celda = (contenido, extra = '') => `<td style="padding:10px 0;border-bottom:1px solid ${C.borde};font-family:${TEXTO};font-size:15px;line-height:21px;color:${C.crema};${extra}">${contenido}</td>`;
   const filas = lineas.map(l => `<tr>
-      <td style="padding:6px 0;font-family:${TEXTO};font-size:15px;color:${C.crema}">${esc(l.producto_nombre)} · Talla ${esc(l.talla)} × ${l.cantidad}</td>
-      <td style="padding:6px 0;font-family:${TEXTO};font-size:15px;text-align:right;white-space:nowrap;color:${C.crema}">${esc(dinero(l.importe_centavos, pedido.moneda))}</td></tr>`).join('');
+      ${celda(`<strong style="color:${C.blanco};font-weight:700">${esc(l.producto_nombre)}</strong><br><span style="font-size:13px;color:${C.gris}">Talla ${esc(l.talla)} · ${l.cantidad} × ${esc(m(l.precio_unitario_centavos))}</span>`)}
+      ${celda(esc(m(l.importe_centavos)), 'text-align:right;white-space:nowrap;vertical-align:top')}</tr>`).join('');
+  const suma = (etiqueta, valor, fuerte) => `<tr><td style="padding:${fuerte ? '10px 0 0' : '8px 0 0'};font-family:${fuerte ? TITULAR : TEXTO};font-size:${fuerte ? '19px' : '15px'};font-weight:${fuerte ? 700 : 500};letter-spacing:${fuerte ? '.06em' : '0'};text-transform:${fuerte ? 'uppercase' : 'none'};color:${fuerte ? C.blanco : C.crema}">${etiqueta}</td>
+    <td style="padding:${fuerte ? '10px 0 0' : '8px 0 0'};text-align:right;white-space:nowrap;font-family:${fuerte ? TITULAR : TEXTO};font-size:${fuerte ? '19px' : '15px'};font-weight:${fuerte ? 700 : 500};color:${fuerte ? C.rojo : C.crema}">${esc(valor)}</td></tr>`;
   const prueba = pedido.modo === 'prueba'
-    ? `<p style="margin:0 0 14px;padding:8px 10px;border:1px dashed ${C.crema};font-family:${TEXTO};font-size:13px;color:${C.crema}">MODO PRUEBA: no se realizó ningún cobro real.</p>` : '';
-  const html = documento(asunto, `Tu pedido ${pedido.folio} quedó pagado.`, `
-<tr><td align="center" style="padding:30px 20px 10px"><img src="${imagenes()}/assets/correo/logo.jpg" width="240" alt="TONY AGUIRRE" style="display:block;width:240px;max-width:60%;height:auto;border:0;font-family:${TITULAR};font-size:28px;font-weight:700;color:${C.rojo}"></td></tr>
-<tr><td class="pad" style="padding:10px 40px 24px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.caja}" style="background:${C.caja};border:2px solid ${C.rojo}"><tr><td style="padding:26px 24px">${prueba}
-    <h1 style="margin:0 0 14px;font-family:${TITULAR};font-size:28px;line-height:32px;color:${C.blanco};text-transform:uppercase;letter-spacing:.04em">Pago recibido</h1>
-    <p style="margin:0 0 16px;font-family:${TEXTO};font-size:16px;line-height:1.5;color:${C.crema}">Gracias, ${esc(pedido.nombre)}. Tu pedido <strong>${esc(pedido.folio)}</strong> quedó pagado.</p>
+    ? `<tr><td class="pad" style="padding:0 40px 18px"><p style="margin:0;padding:10px 12px;border:1px dashed ${C.crema};font-family:${TEXTO};font-size:13px;line-height:18px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${C.crema};text-align:center">Modo prueba · no se realizó ningún cobro real</p></td></tr>` : '';
+
+  const html = documento(asunto, `Stripe confirmó tu pago. Pedido ${pedido.folio}: ${piezas} ${piezas === 1 ? 'pieza' : 'piezas'}, total ${m(pedido.total_centavos)}.`, `
+<tr><td align="center" style="padding:30px 20px 6px"><a href="${esc(SITIO_OFICIAL_CORREO)}" target="_blank" style="text-decoration:none"><img src="${imagenes()}/assets/correo/logo.jpg" width="240" alt="TONY AGUIRRE" style="display:block;width:240px;max-width:60%;height:auto;border:0;font-family:${TITULAR};font-size:30px;line-height:36px;font-weight:700;letter-spacing:.06em;color:${C.rojo}"></a></td></tr>
+<tr><td class="pad" align="center" style="padding:14px 40px 0;font-family:${TITULAR};font-size:13px;line-height:16px;font-weight:600;letter-spacing:.32em;text-transform:uppercase;color:${C.crema}">Pedido ${esc(pedido.folio)}</td></tr>
+<tr><td class="pad" align="center" style="padding:12px 40px 0"><h1 class="h1" style="margin:0;font-family:${TITULAR};font-size:46px;line-height:48px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:${C.blanco}">Pago <span style="color:${C.rojo}">recibido</span></h1></td></tr>
+<tr><td class="pad" align="center" style="padding:16px 40px 24px;font-family:${TEXTO};font-size:17px;line-height:26px;font-weight:500;color:${C.crema}">
+  Gracias, ${esc(pedido.nombre)}. Stripe confirmó tu pago${pagado ? ` el ${esc(pagado)} (hora CDMX)` : ''}.
+</td></tr>
+${prueba}
+<tr><td class="pad" style="padding:0 40px 26px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.caja}" style="background:${C.caja};border:2px solid ${C.rojo}"><tr><td style="padding:18px 22px 22px">
+    <p style="margin:0 0 4px;font-family:${TITULAR};font-size:13px;line-height:16px;font-weight:600;letter-spacing:.28em;text-transform:uppercase;color:${C.crema}">Tu pedido</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${filas}
-      <tr><td style="padding:10px 0 4px;border-top:1px solid ${C.borde};font-family:${TEXTO};font-size:15px;color:${C.crema}">Envío</td><td style="padding:10px 0 4px;border-top:1px solid ${C.borde};text-align:right;font-family:${TEXTO};font-size:15px;color:${C.crema}">${esc(dinero(pedido.envio_centavos, pedido.moneda))}</td></tr>
-      <tr><td style="padding:4px 0;font-family:${TEXTO};font-size:17px;font-weight:bold;color:${C.blanco}">Total</td><td style="padding:4px 0;text-align:right;font-family:${TEXTO};font-size:17px;font-weight:bold;color:${C.blanco}">${esc(dinero(pedido.total_centavos, pedido.moneda))}</td></tr>
+      ${suma('Subtotal', m(pedido.subtotal_centavos))}
+      ${suma('Envío', m(pedido.envio_centavos))}
+      ${suma('Total', m(pedido.total_centavos), true)}
     </table>
-    <p style="margin:16px 0 0;font-family:${TEXTO};font-size:14px;line-height:1.5;color:${C.crema}">Te avisaremos por correo cuando tu pedido salga a envío.</p>
-</td></tr></table></td></tr>`);
-  const texto = `${pedido.modo === 'prueba' ? 'MODO PRUEBA: no se realizó ningún cobro real.\n\n' : ''}Gracias, ${pedido.nombre}. Tu pedido ${pedido.folio} quedó pagado.\n\n`
-    + lineas.map(l => `${l.producto_nombre} · Talla ${l.talla} × ${l.cantidad}: ${dinero(l.importe_centavos, pedido.moneda)}`).join('\n')
-    + `\nEnvío: ${dinero(pedido.envio_centavos, pedido.moneda)}\nTotal: ${dinero(pedido.total_centavos, pedido.moneda)}\n`;
+  </td></tr></table>
+</td></tr>
+<tr><td class="pad" style="padding:0 40px 26px;font-family:${TEXTO};font-size:15px;line-height:22px;color:${C.crema}">
+  <span style="font-family:${TITULAR};font-size:13px;letter-spacing:.28em;text-transform:uppercase;color:${C.crema}">Envío a</span><br>
+  <strong style="color:${C.blanco}">${esc(pedido.nombre)}</strong><br>${destino.map(esc).join('<br>')}
+</td></tr>
+<tr><td class="pad" align="center" style="padding:0 40px 16px">${boton('Ver estado de mi pedido', enlace)}</td></tr>
+<tr><td class="pad" align="center" style="padding:0 40px 8px;font-family:${TEXTO};font-size:13px;line-height:19px;color:${C.gris}">Si el botón no abre, copia este enlace en tu navegador:</td></tr>
+<tr><td class="pad" align="center" style="padding:0 40px 18px;font-family:${TEXTO};font-size:13px;line-height:19px;word-break:break-all"><a href="${esc(enlace)}" target="_blank" style="color:${C.crema};text-decoration:underline">${esc(enlace)}</a></td></tr>
+<tr><td class="pad" align="center" style="padding:0 40px 30px;font-family:${TEXTO};font-size:15px;line-height:22px;color:${C.crema}">
+  Ahí ves el estado de tu pago y, cuando los registremos, la preparación y la guía de envío. El enlace es personal: no lo compartas.<br>¿Dudas? Responde a este correo.
+</td></tr>
+<tr><td align="center" style="padding:0;font-size:0;line-height:0"><img src="${imagenes()}/assets/correo/tazos.jpg" width="600" alt="" style="display:block;width:100%;max-width:600px;height:auto;border:0;outline:none"></td></tr>
+<tr><td class="pad" align="center" style="padding:22px 40px 40px;font-family:${TEXTO};font-size:13px;line-height:20px;color:${C.gris}">
+  Recibiste este correo porque hiciste el pedido ${esc(pedido.folio)} en <a href="${esc(SITIO_OFICIAL_CORREO)}" style="color:${C.crema};text-decoration:underline">tonyaguirre.com.mx</a>.<br><br>
+  <span style="font-family:${TITULAR};letter-spacing:.2em;text-transform:uppercase;color:${C.rojo}">Tony Aguirre</span>
+</td></tr>`);
+
+  const texto = [
+    `TONY AGUIRRE · PEDIDO ${pedido.folio}`, '',
+    'PAGO RECIBIDO', '',
+    ...(pedido.modo === 'prueba' ? ['MODO PRUEBA: no se realizó ningún cobro real.', ''] : []),
+    `Gracias, ${pedido.nombre}. Stripe confirmó tu pago${pagado ? ` el ${pagado} (hora CDMX)` : ''}.`, '',
+    ...lineas.map(l => `- ${l.producto_nombre} · Talla ${l.talla} · ${l.cantidad} × ${m(l.precio_unitario_centavos)} = ${m(l.importe_centavos)}`),
+    '', `Subtotal: ${m(pedido.subtotal_centavos)}`, `Envío: ${m(pedido.envio_centavos)}`, `Total: ${m(pedido.total_centavos)}`, '',
+    'Envío a:', pedido.nombre, ...destino, '',
+    `Ver estado de mi pedido: ${enlace}`,
+    'Ahí ves el estado de tu pago y, cuando los registremos, la preparación y la guía de envío. El enlace es personal: no lo compartas.',
+    '¿Dudas? Responde a este correo.', '', '—',
+    `Recibiste este correo porque hiciste el pedido ${pedido.folio} en tonyaguirre.com.mx.`,
+  ].join('\n');
   return { para: pedido.email, asunto, html, texto };
 }

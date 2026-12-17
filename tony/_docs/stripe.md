@@ -13,7 +13,7 @@ Este documento no contiene claves; los valores reales se capturan solo en Vercel
   - `client_reference_id` y `metadata.pedido_id` = id del pedido; `metadata.lineas` = `variante:cantidad,…`.
   - `Idempotency-Key: checkout-<pedido>`.
   - `expires_at` = reserva de 31 min (Stripe exige ≥ 30).
-  - Regreso: `/pedido?f=…&t=…&regreso=1` (éxito) y `&cancelado=1` (cancelación). La página de regreso **solo consulta**; nunca da por pagado.
+  - Regreso: `/mi-pedido?f=FOLIO&regreso=1` (éxito) y `&cancelado=1` (cancelación). **Solo el folio**: el token del pedido nunca se manda a Stripe. La página de regreso **solo consulta**; nunca da por pagado (ver `_docs/pedidos.md`).
 - **Webhook** `POST /api/pagos/stripe`: única vía para marcar pagado.
   - Verifica `Stripe-Signature` (HMAC-SHA256 de `t.cuerpo`, tolerancia 5 min).
   - Idempotente por `event.id` (tabla `eventos_pasarela`, en la misma transacción que el cambio de estado).
@@ -50,6 +50,7 @@ Este documento no contiene claves; los valores reales se capturan solo en Vercel
 | `STRIPE_SECRET_KEY` | `sk_test_…` (o restringida `rk_test_…` con Checkout Sessions: write) | `sk_live_…` / `rk_live_…` |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_…` del endpoint de prueba | `whsec_…` del endpoint live |
 | `PAGOS_REALES` | no definir | `1` |
+| `PEDIDOS_CLAVE` | ≥ 32 caracteres aleatorios (obligatoria: sin ella no se crean pedidos) | la misma; no rotarla con pedidos activos |
 
 - Después de cambiarlas, volver a desplegar: `vercel deploy --prod` desde `tony/`.
 - Si alguna llave se pegó en un chat o archivo, hay que rotarla.
@@ -64,7 +65,7 @@ Requisito: variables de prueba cargadas y la vista previa abierta con `/merch?ac
 2. Datos de envío con un país de la lista. En modo prueba la cobertura puede no estar definida.
 3. Pagar con la tarjeta de prueba de Stripe `4242 4242 4242 4242`, fecha futura y cualquier CVC.
 4. Comprobar:
-   - `/pedido` muestra «Pagado».
+   - `/mi-pedido` (en la misma pestaña, o el enlace del correo) muestra «Pagado».
    - En Stripe → Webhooks, la entrega devolvió 200 con `resultado: "pagado"`.
    - Reenviar el mismo evento desde Stripe devuelve `duplicado`.
 5. Repetir el pedido, abandonarlo en Checkout y esperar al vencimiento (o expirar la sesión desde el Dashboard). El pedido pasa a «expirado».
@@ -76,7 +77,7 @@ Equivalente local, sin Stripe real:
 DATABASE_URL=postgres://…@localhost:…/tony_pruebas node pruebas/e2e.mjs
 ```
 
-Son 44 comprobaciones e incluyen los casos de importe/moneda ausentes, `livemode` incorrecto y conciliación.
+Son 66 comprobaciones (17 dic) e incluyen los casos de importe/moneda ausentes, `livemode` incorrecto, conciliación, enlace firmado del pedido, correo de pago, envío administrativo y la tienda abierta al público con configuración incompleta o completa.
 
 ## 5. Requisitos pendientes para abrir ventas (decisión de Israel / Tony)
 

@@ -1,7 +1,7 @@
 import { json } from '../_lib/http.js';
 import { q, tx } from '../_lib/db.js';
 import { verificarFirma } from '../_lib/stripe.js';
-import { liberarPorPasarela, marcarPagado } from '../_lib/tienda.js';
+import { lineasDe, liberarPorPasarela, marcarPagado } from '../_lib/tienda.js';
 import { procesarCorreo, puedeEnviarA } from '../_lib/correo.js';
 import { correoPedidoPagado } from '../_lib/plantillas.js';
 
@@ -66,7 +66,7 @@ export async function POST(request) {
     if (pagadoId) {
       const p = (await q('select * from pedidos where id = $1', [pagadoId])).rows[0];
       if (p && p.estado === 'pagado' && !p.requiere_revision && puedeEnviarA(p.email)) {
-        const lineas = (await q('select * from pedido_lineas where pedido_id = $1 order by producto_nombre, talla', [pagadoId])).rows;
+        const lineas = await lineasDe(pagadoId);
         await procesarCorreo('pedidos', pagadoId, fila => correoPedidoPagado(fila, lineas));
       }
     }

@@ -5,7 +5,7 @@
   "outputDirectory": ".",
   "functions": {
     "api/pagina-merch.js": { "includeFiles": "_privado/**" },
-    "api/pagina-pedido.js": { "includeFiles": "_privado/**" }
+    "api/pagina-mi-pedido.js": { "includeFiles": "_privado/**" }
   },
   "crons": [{ "path": "/api/cron/reintentos", "schedule": "*/15 * * * *" }],
   "routes": [
@@ -20,12 +20,18 @@
       },
       "continue": true
     },
+    {
+      "src": "/(mi-pedido/?|pedido(\\.html)?(/.*)?|api/pedido/.*)",
+      "headers": { "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" },
+      "continue": true
+    },
     { "src": "/(_privado|_docs|db|scripts|pruebas|node_modules)(/.*)?", "status": 404 },
     { "src": "/api/_lib(/.*)?", "status": 404 },
     { "src": "/(package\\.json|package-lock\\.json|vercel\\.json|README\\.md|\\.gitignore|\\.vercelignore)", "status": 404 },
     { "src": "/merch(\\.html)?(/.*)?", "dest": "/api/pagina-merch" },
     { "src": "/tienda(\\.html)?(/.*)?", "dest": "/api/pagina-merch" },
     { "src": "/pedido(\\.html)?(/.*)?", "dest": "/api/pagina-pedido" },
+    { "src": "/mi-pedido/?", "dest": "/api/pagina-mi-pedido" },
     { "handle": "filesystem" }
   ]
 }

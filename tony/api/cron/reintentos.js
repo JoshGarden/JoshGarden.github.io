@@ -1,7 +1,7 @@
 import { json } from '../_lib/http.js';
 import { q } from '../_lib/db.js';
 import { igual } from '../_lib/seguridad.js';
-import { diferenciasSesion, liberarPedido } from '../_lib/tienda.js';
+import { diferenciasSesion, liberarPedido, lineasDe } from '../_lib/tienda.js';
 import { consultarSesion, pasarela } from '../_lib/stripe.js';
 import { procesarCorreo, puedeEnviarA } from '../_lib/correo.js';
 import { correoPedidoPagado, correoSuscripcion } from '../_lib/plantillas.js';
@@ -75,13 +75,13 @@ export async function GET(request) {
 
   const peds = await q(
     `select id, email from pedidos
-      where estado = 'pagado' and requiere_revision is null and correo_intentos < 6
+      where estado = 'pagado' and requiere_revision is null and pagado_en is not null and pasarela = 'stripe' and correo_intentos < 6
         and (correo_estado in ('pendiente','fallido') or (correo_estado = 'enviando' and correo_reclamado < now() - interval '10 minutes'))
       order by pagado_en limit 25`,
   );
   for (const p of peds.rows) {
     if (!puedeEnviarA(p.email)) continue;
-    const lineas = (await q('select * from pedido_lineas where pedido_id = $1 order by producto_nombre, talla', [p.id])).rows;
+    const lineas = await lineasDe(p.id);
     contar(resumen.pedidos, (await procesarCorreo('pedidos', p.id, fila => correoPedidoPagado(fila, lineas))).estado);
   }
 

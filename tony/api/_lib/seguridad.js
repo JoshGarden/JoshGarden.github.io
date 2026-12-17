@@ -80,3 +80,34 @@ export function exigirTienda(request) {
   if (merchAbierta() || esPreview(request)) return;
   throw new ErrorHttp(403, 'tienda_cerrada', 'La tienda todavía no abre');
 }
+
+/* ---------- Acceso al estado de un pedido ---------- */
+/*
+ * El enlace del comprador lleva un token derivado del id del pedido con PEDIDOS_CLAVE (HMAC-SHA256):
+ * se puede volver a calcular en cada reintento de correo sin guardarlo en claro (la base solo tiene su SHA-256).
+ * Sin PEDIDOS_CLAVE (mínimo 32 caracteres) no se crean pedidos.
+ */
+export const pedidosClaveLista = () => (process.env.PEDIDOS_CLAVE || '').length >= 32;
+
+export function tokenPedido(id) {
+  if (!pedidosClaveLista()) throw new Error('PEDIDOS_CLAVE no configurada');
+  return crypto.createHmac('sha256', process.env.PEDIDOS_CLAVE).update(`pedido-estado:v1:${id}`).digest('base64url').slice(0, 32);
+}
+
+/** ¿El token abre este pedido? Firma vigente, o el hash guardado al crearlo (pedidos anteriores o tras rotar la clave). */
+export function tokenPedidoValido(pedido, token) {
+  if (typeof token !== 'string' || token.length < 16 || token.length > 128) return false;
+  if (pedidosClaveLista() && igual(token, tokenPedido(pedido.id))) return true;
+  return igual(sha256(token), pedido.token_hash);
+}
+
+/** Authorization: Bearer ADMIN_KEY. */
+export function esAdmin(request) {
+  const clave = process.env.ADMIN_KEY;
+  return Boolean(clave) && igual(request.headers.get('authorization') || '', `Bearer ${clave}`);
+}
+
+/** Quita correos y tokens largos de un texto antes de registrarlo en logs o en la base. */
+export const redactar = s => String(s ?? '')
+  .replace(/[^\s@<>"']+@[^\s@<>"']+/g, '[correo]')
+  .replace(/[A-Za-z0-9_-]{32,}/g, '[token]');

@@ -1,7 +1,8 @@
 import { q, tx } from './db.js';
 import { ErrorHttp } from './http.js';
-import { aleatorio, sha256, igual } from './seguridad.js';
-import { normalizarEmail } from './correo.js';
+import crypto from 'node:crypto';
+import { aleatorio, sha256, merchAbierta, pedidosClaveLista, tokenPedido, tokenPedidoValido } from './seguridad.js';
+import { configCorreo, normalizarEmail } from './correo.js';
 
 export const MAX_POR_LINEA = 10;
 export const MAX_LINEAS = 20;
@@ -121,22 +122,62 @@ export async function cotizar(entrada, modo) {
 
 const CAMPOS_DIRECCION = ['calle', 'colonia', 'ciudad', 'estado', 'cp', 'pais', 'referencias'];
 
+/** Código postal según el país (los que no conocemos: 3 a 10 letras, números, espacio o guion). */
+const FORMATOS_CP = { MX: /^\d{5}$/, US: /^\d{5}(-\d{4})?$/, CA: /^[A-Z]\d[A-Z] ?\d[A-Z]\d$/ };
+export function cpValido(cp, pais) {
+  return (FORMATOS_CP[pais] || /^[A-Z0-9][A-Z0-9 -]{1,8}[A-Z0-9]$/).test(cp.toUpperCase());
+}
+
+/**
+ * Configuración que falta para aceptar pedidos en este contexto (lista vacía = se puede).
+ * - Siempre: PEDIDOS_CLAVE (enlace firmado del pedido).
+ * - Modo real (público o vista previa): pagos reales habilitados y STRIPE_WEBHOOK_SECRET; la cobertura y el stock se revisan al crear el pedido.
+ * - Público (Merch abierta, sin vista previa): además modo real y correo activo para cualquier comprador.
+ *   Con clave de prueba, sin clave o con el correo restringido, el público no puede comprar ni apartar.
+ */
+export function faltantesCompra({ publico, pasarela }) {
+  const f = [];
+  if (!pedidosClaveLista()) f.push('PEDIDOS_CLAVE');
+  if (pasarela.motivo === 'live_bloqueada') f.push('PAGOS_REALES');
+  if (pasarela.modo === 'real' && !process.env.STRIPE_WEBHOOK_SECRET) f.push('STRIPE_WEBHOOK_SECRET');
+  if (publico) {
+    if (!pasarela.disponible) f.push('STRIPE_SECRET_KEY');
+    else if (pasarela.modo !== 'real') f.push('STRIPE_SECRET_KEY live (hay una clave de prueba)');
+    if (!process.env.STRIPE_WEBHOOK_SECRET && !f.includes('STRIPE_WEBHOOK_SECRET')) f.push('STRIPE_WEBHOOK_SECRET');
+    const c = configCorreo();
+    if (!c.activo || !c.remitente || !c.proveedor) f.push('correo (CORREO_ACTIVO, CORREO_REMITENTE y proveedor)');
+    else if (c.soloA.length) f.push('CORREO_SOLO_A vacío (hoy restringe destinatarios)');
+  }
+  return f;
+}
+
+/** Contexto de quien compra: público solo si la Merch está abierta y no trae vista previa. */
+export const esPublico = (preview) => merchAbierta() && !preview;
+
 export function validarCliente(c) {
   const texto = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
   const nombre = texto(c?.nombre, 120);
   const email = String(c?.email ?? '').trim().slice(0, 254);
   const telefono = texto(c?.telefono, 30);
+  const digitos = telefono.replace(/\D/g, '');
   const d = c?.direccion || {};
   const direccion = Object.fromEntries(CAMPOS_DIRECCION.map(k => [k, texto(d[k], k === 'referencias' ? 200 : 120)]));
   const errores = {};
   if (nombre.length < 2) errores.nombre = 'Escribe tu nombre';
   if (!emailValido(email)) errores.email = 'Escribe un correo válido';
-  if (telefono && !/^[+\d][\d\s().-]{6,}$/.test(telefono)) errores.telefono = 'Teléfono inválido';
-  for (const k of ['calle', 'colonia', 'ciudad', 'estado', 'cp']) if (!direccion[k]) errores[k] = 'Requerido';
+  if (!telefono) errores.telefono = 'Escribe un teléfono para la paquetería';
+  else if (!/^\+?[\d\s().-]+$/.test(telefono) || digitos.length < 8 || digitos.length > 15) errores.telefono = 'Teléfono inválido (8 a 15 dígitos, con lada)';
   direccion.pais = direccion.pais.toUpperCase();
   if (!/^[A-Z]{2}$/.test(direccion.pais)) errores.pais = 'Elige un país';
+  const requeridos = ['calle', 'ciudad', 'estado', 'cp', ...(direccion.pais === 'MX' ? ['colonia'] : [])];
+  for (const k of requeridos) if (!direccion[k]) errores[k] = 'Requerido';
+  if (direccion.calle && (direccion.calle.length < 4 || !/\d|\bs\/?n\b/i.test(direccion.calle))) errores.calle = 'Incluye el número (o «S/N»)';
+  if (direccion.ciudad && direccion.ciudad.length < 2) errores.ciudad = 'Requerido';
+  if (direccion.estado && direccion.estado.length < 2) errores.estado = 'Requerido';
+  if (direccion.cp && !errores.pais && !cpValido(direccion.cp, direccion.pais)) errores.cp = 'Código postal inválido para ese país';
+  else if (direccion.cp) direccion.cp = direccion.cp.toUpperCase();
   if (Object.keys(errores).length) throw new ErrorHttp(422, 'datos_invalidos', 'Revisa los datos de envío', { errores });
-  return { nombre, email, telefono: telefono || null, direccion };
+  return { nombre, email, telefono, direccion };
 }
 
 export function emailValido(email) {
@@ -155,7 +196,9 @@ function folioNuevo() {
 /** Reserva existencias y crea el pedido en una sola transacción. */
 export async function crearPedido({ entrada, cliente, modo }) {
   const lineasIn = normalizarLineas(entrada);
-  const token = aleatorio(24);
+  // El id se fija aquí para derivar el token firmado; la base solo guarda su SHA-256.
+  const id = crypto.randomUUID();
+  const token = tokenPedido(id);
   return tx(async c => {
     const ajustes = await ajustesTienda(c);
     revisarCobertura(ajustes, cliente.direccion.pais, modo);
@@ -184,12 +227,12 @@ export async function crearPedido({ entrada, cliente, modo }) {
       await c.query('savepoint folio');
       try {
         const p = await c.query(
-          `insert into pedidos (folio, token_hash, estado, modo, email, nombre, telefono, direccion,
+          `insert into pedidos (id, folio, token_hash, estado, modo, email, nombre, telefono, direccion,
                                subtotal_centavos, envio_centavos, total_centavos, moneda, reserva_expira)
-           values ($1, $2, 'pendiente_pago', $3, $4, $5, $6, $7, $8, $9, $10, $11, now() + make_interval(mins => $12))
+           values ($13, $1, $2, 'pendiente_pago', $3, $4, $5, $6, $7, $8, $9, $10, $11, now() + make_interval(mins => $12))
            returning *`,
           [folioNuevo(), sha256(token), modo, cliente.email, cliente.nombre, cliente.telefono, cliente.direccion,
-            subtotal, ajustes.envio_centavos, total, ajustes.moneda, MINUTOS_RESERVA],
+            subtotal, ajustes.envio_centavos, total, ajustes.moneda, MINUTOS_RESERVA, id],
         );
         pedido = p.rows[0];
       } catch (e) {
@@ -305,11 +348,21 @@ export async function liberarPorPasarela(c, { pedidoId, sesionId, livemode }) {
   return (await liberarPedido(pedidoId, 'expirado', c)) ? 'liberado' : 'sin_cambio';
 }
 
+export const lineasDe = async (pedidoId, cliente = { query: q }) =>
+  (await cliente.query('select * from pedido_lineas where pedido_id = $1 order by producto_nombre, talla', [pedidoId])).rows;
+
+/** Pedido por folio + token (firmado o legado). Cualquier fallo responde igual: «no encontrado». */
 export async function leerPedido(folio, token) {
-  if (!/^TA-[A-Z0-9]{6}$/.test(String(folio || '')) || !token) throw new ErrorHttp(404, 'no_encontrado', 'Pedido no encontrado');
-  const r = await q('select * from pedidos where folio = $1', [folio]);
-  const p = r.rows[0];
-  if (!p || !igual(p.token_hash, sha256(token))) throw new ErrorHttp(404, 'no_encontrado', 'Pedido no encontrado');
-  const l = await q('select * from pedido_lineas where pedido_id = $1 order by producto_nombre, talla', [p.id]);
-  return { pedido: p, lineas: l.rows };
+  const nada = new ErrorHttp(404, 'no_encontrado', 'No encontramos ese pedido. Revisa que el enlace esté completo.');
+  if (!/^TA-[A-Z0-9]{6}$/.test(String(folio || '')) || typeof token !== 'string') throw nada;
+  const p = (await q('select * from pedidos where folio = $1', [folio])).rows[0];
+  if (!p || !tokenPedidoValido(p, token)) throw nada;
+  return { pedido: p, lineas: await lineasDe(p.id) };
 }
+
+/* ---------- Preparación y envío (los registra un administrador; nada se simula) ---------- */
+export const ETAPAS_ENVIO = ['pendiente', 'preparando', 'enviado', 'entregado'];
+
+/** Enlace privado al estado del pedido, siempre en el dominio oficial. */
+export const SITIO_OFICIAL = 'https://tonyaguirre.com.mx';
+export const enlacePedido = p => `${SITIO_OFICIAL}/mi-pedido#f=${encodeURIComponent(p.folio)}&t=${encodeURIComponent(tokenPedido(p.id))}`;

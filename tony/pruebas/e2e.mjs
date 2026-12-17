@@ -26,7 +26,8 @@ const { readFile } = await import('node:fs/promises');
 const { default: assert } = await import('node:assert/strict');
 const { default: pg } = await import('pg');
 
-const P_PRUEBA = 5330, P_RESEND = 5331, P_STRIPE = 5332, P_REAL = 5333, P_CERO = 5334;
+const P_PRUEBA = 5330, P_RESEND = 5331, P_STRIPE = 5332, P_REAL = 5333, P_CERO = 5334, P_PUB = 5335, P_PUB_REAL = 5336;
+const PEDIDOS_CLAVE = 'clave-de-pedidos-local-de-32-caracteres-o-mas';
 const BASE = `http://localhost:${P_PRUEBA}`, BASE_REAL = `http://localhost:${P_REAL}`;
 const WHSEC = 'whsec_prueba_local';
 const PREVIEW = 'clave-preview-local';
@@ -70,7 +71,7 @@ const pedidoDe = async folio => (await db.query('select * from pedidos where fol
 /* ---------- servidores: uno en modo prueba (sk_test) y otro en modo real (live simulado) ---------- */
 const envBase = {
   ...process.env, DATABASE_URL: DB,
-  HASH_SAL: 'sal-local', PREVIEW_KEY: PREVIEW, CRON_SECRET: 'cron-local', ADMIN_KEY: 'admin-local',
+  HASH_SAL: 'sal-local', PREVIEW_KEY: PREVIEW, PEDIDOS_CLAVE, CRON_SECRET: 'cron-local', ADMIN_KEY: 'admin-local',
   DROP_AT: '2026-12-18T19:00:00-06:00', MERCH_ESTADO: 'cerrada',
   CORREO_ACTIVO: '1', CORREO_REMITENTE: 'Tony Aguirre <compra@tonyaguirre.com.mx>', CORREO_SOLO_A: 'a@prueba.test,b@prueba.test,hola@tonyaguirre.com.mx,nadie@tonyaguirre.com.mx', CORREO_RESPONDER_A: 'compra@tonyaguirre.com.mx',
   RESEND_API_KEY: 're_local', RESEND_API_BASE: `http://localhost:${P_RESEND}`,
@@ -96,6 +97,12 @@ const pedir = (ruta, { metodo = 'GET', cuerpo, cookie, origen, ip, cab = {}, bas
   body: cuerpo ? JSON.stringify(cuerpo) : undefined,
 });
 const jsonDe = async r => ({ r, d: await r.json() });
+// Consulta del estado como lo hace /mi-pedido: POST, sin cookie (otro dispositivo) y con la tienda cerrada.
+const estado = (f, t, opts = {}) => pedir('/api/pedido/estado', { metodo: 'POST', cuerpo: { f, t }, ...opts });
+const vistaDe = async (f, t) => (await jsonDe(await estado(f, t))).d.pedido;
+const tokenEsperado = id => crypto.createHmac('sha256', PEDIDOS_CLAVE).update(`pedido-estado:v1:${id}`).digest('base64url').slice(0, 32);
+const enlaceDe = texto => { const m = texto.match(/https:\/\/tonyaguirre\.com\.mx\/mi-pedido#f=(TA-[A-Z0-9]{6})&t=([A-Za-z0-9_-]+)/); return m && { f: m[1], t: m[2], url: m[0] }; };
+const admin = (ruta, opts = {}) => pedir(ruta, { cab: { authorization: 'Bearer admin-local' }, ...opts });
 const firmar = (cuerpo, t = Math.floor(Date.now() / 1000)) => `t=${t},v1=${crypto.createHmac('sha256', WHSEC).update(`${t}.${cuerpo}`).digest('hex')}`;
 let evN = 0;
 const webhook = async (tipo, objeto, { livemode = false, id = `evt_${++evN}`, firma } = {}) => {
@@ -265,10 +272,11 @@ try {
       assert.equal((await pedir(ruta)).status, 404, ruta);
     }
     ok('archivos privados, código interno, base y configuración → 404');
-    for (const [ruta, m] of [['/api/tienda/catalogo', 'GET'], ['/api/tienda/cotizar', 'POST'], ['/api/tienda/pedido', 'POST'], ['/api/tienda/pedido?f=TA-AAAAAA&t=x', 'GET']]) {
+    assert.equal((await pedir('/api/tienda/pedido?f=TA-AAAAAA&t=x')).status, 405);
+    for (const [ruta, m] of [['/api/tienda/catalogo', 'GET'], ['/api/tienda/cotizar', 'POST'], ['/api/tienda/pedido', 'POST']]) {
       assert.equal((await pedir(ruta, { metodo: m, cuerpo: m === 'POST' ? { lineas: [] } : undefined })).status, 403, ruta);
     }
-    ok('API de tienda sin vista previa → 403');
+    ok('API de tienda sin vista previa → 403 (y el detalle por GET con token en la URL ya no existe: 405)');
   }
 
   console.log('Vista previa y carrito (modo prueba)');
@@ -313,6 +321,20 @@ try {
     const { r: r2, d: d2 } = await crear([{ variante: 'playera-tony-m', cantidad: 1 }], { cliente: { ...cliente, direccion: { ...cliente.direccion, pais: 'México' } } });
     assert.equal(r2.status, 422); assert.ok(d2.errores.pais);
     ok('datos incompletos → 422 por campo; país debe ser código ISO (no texto libre)');
+    const errorDe = async cambios => (await crear([{ variante: 'playera-tony-m', cantidad: 1 }], { cliente: { ...cliente, ...cambios, direccion: { ...cliente.direccion, ...(cambios.direccion || {}) } } })).d.errores || {};
+    assert.ok((await errorDe({ telefono: '' })).telefono, 'teléfono obligatorio');
+    assert.ok((await errorDe({ telefono: '12345' })).telefono, 'teléfono corto');
+    assert.ok((await errorDe({ telefono: '55-ABCD-1234' })).telefono, 'teléfono con letras');
+    assert.ok((await errorDe({ direccion: { cp: '6000' } })).cp, 'CP de México de 4 dígitos');
+    assert.ok((await errorDe({ direccion: { calle: 'Reforma' } })).calle, 'calle sin número');
+    assert.ok((await errorDe({ direccion: { colonia: '' } })).colonia, 'colonia obligatoria en México');
+    assert.ok((await errorDe({ direccion: { pais: 'US', cp: '9021' } })).cp, 'ZIP inválido');
+    const total0 = (await db.query('select count(*)::int n from pedidos')).rows[0].n;
+    const { r: rUs } = await crear([{ variante: 'playera-tony-m', cantidad: 1 }], { cliente: { ...cliente, telefono: '+1 (310) 555-0100', direccion: { calle: '100 Main St', colonia: '', ciudad: 'Los Angeles', estado: 'CA', cp: '90012-1234', pais: 'US' } } });
+    assert.equal(rUs.status, 201); assert.equal((await db.query('select count(*)::int n from pedidos')).rows[0].n, total0 + 1);
+    const { r: rSn } = await crear([{ variante: 'playera-tony-m', cantidad: 1 }], { cliente: { ...cliente, direccion: { ...cliente.direccion, calle: 'Camino Real S/N' } } });
+    assert.equal(rSn.status, 201);
+    ok('checkout exige teléfono (8–15 dígitos), calle con número o S/N, CP válido para el país y colonia solo en México');
   }
   let pedido1;
   {
@@ -327,10 +349,28 @@ try {
     assert.equal(s.get('metadata[lineas]'), 'playera-tony-m:2,playera-ranger-xl:1');
     assert.match(stripe.sesiones.at(-1).idem, /^checkout-/);
     ok('pedido 201 → Stripe Checkout con precios del servidor, tallas y cantidades en metadata');
-    const { d: v } = await jsonDe(await pedir(`/api/tienda/pedido?f=${d.folio}&t=${d.token}`, { cookie }));
-    assert.equal(v.pedido.estado, 'pendiente_pago'); assert.equal(v.pedido.total_centavos, 3 * 3500 + 800); assert.ok(v.pedido.pagar_url);
-    assert.equal((await pedir(`/api/tienda/pedido?f=${d.folio}&t=otro`, { cookie })).status, 404);
-    ok('detalle con token → pendiente; token incorrecto → 404');
+    const fila = await pedidoDe(d.folio);
+    assert.equal(d.token, tokenEsperado(fila.id)); assert.equal(fila.token_hash, crypto.createHash('sha256').update(d.token).digest('hex'));
+    const enBase = (await db.query(`select (select row_to_json(p)::text from pedidos p where id = $1) || coalesce((select string_agg(row_to_json(e)::text, '') from eventos_pasarela e), '') t`, [fila.id])).rows[0].t;
+    assert.equal(enBase.includes(d.token), false);
+    for (const k of ['success_url', 'cancel_url']) {
+      const url = s.get(k); assert.equal(url.includes(d.token), false, k); assert.match(url, new RegExp(`/mi-pedido\\?f=${d.folio}&(regreso|cancelado)=1$`));
+    }
+    assert.equal(JSON.stringify([...s]).includes(d.token), false);
+    ok('token del pedido = HMAC del id con PEDIDOS_CLAVE; la base solo guarda su SHA-256 y Stripe nunca lo recibe (regreso solo con folio)');
+    const rv = await estado(d.folio, d.token);
+    assert.equal(rv.status, 200); assert.equal(rv.headers.get('cache-control'), 'no-store'); assert.equal(rv.headers.get('referrer-policy'), 'no-referrer');
+    const v = (await rv.json()).pedido;
+    assert.equal(v.pago.estado, 'pendiente_pago'); assert.equal(v.total_centavos, 3 * 3500 + 800); assert.equal(v.comprobante_enviado, false); assert.ok(v.pagar_url); assert.equal(v.envio, null);
+    assert.deepEqual(v.lineas.map(l => [l.producto, l.talla, l.cantidad]).sort(), [['Playera Ranger', 'XL', 1], ['Playera Tony', 'M', 2]].sort());
+    const plano = JSON.stringify(v);
+    for (const secreto of [cliente.email, cliente.telefono, cliente.direccion.calle, cliente.direccion.colonia, cliente.direccion.cp, d.token, fila.id]) assert.equal(plano.includes(secreto), false, secreto);
+    assert.match(v.correo, /^a•+@prueba\.test$/);
+    for (const t of ['otro', d.token.slice(0, -1) + (d.token.endsWith('A') ? 'B' : 'A'), '', 'x'.repeat(200)]) assert.equal((await estado(d.folio, t)).status, 404);
+    assert.equal((await estado('TA-ZZZZZZ', d.token)).status, 404);
+    assert.equal((await estado(d.folio, d.token, { origen: '' })).status, 403);
+    assert.equal((await pedir('/api/pedido/estado?f=' + d.folio)).status, 405);
+    ok('estado del pedido sin cookie y con la tienda cerrada: no-store, sin calle/teléfono/correo completo; token ajeno, alterado o de otro folio → 404');
   }
 
   console.log('Inventario aislado en modo prueba');
@@ -372,10 +412,10 @@ try {
     const antes = resend.llamadas.length;
     const w = await webhook('checkout.session.completed', sesionPagada(p, cambios), opts);
     const ahora = await pedidoDe(d.folio);
-    const { d: vista } = await jsonDe(await pedir(`/api/tienda/pedido?f=${d.folio}&t=${d.token}`, { cookie }));
+    const vista = { pedido: await vistaDe(d.folio, d.token) };
     assert.equal(w.d.resultado, 'en_revision'); assert.equal(ahora.estado, 'en_revision'); assert.ok(ahora.requiere_revision);
     assert.equal(ahora.pagado_en, null); assert.equal(resend.llamadas.length, antes);
-    assert.equal(vista.pedido.estado_texto, 'Pago en revisión'); assert.equal(vista.pedido.pagar_url, null);
+    assert.equal(vista.pedido.pago.texto, 'Pago en revisión'); assert.equal(vista.pedido.pagar_url, null); assert.equal(vista.pedido.envio, null);
     return { p, d, ahora };
   };
   {
@@ -427,9 +467,33 @@ try {
     assert.equal((await webhook('checkout.session.completed', sesionPagada(p1), { id: 'evt_pago1' })).d.resultado, 'duplicado');
     assert.equal((await webhook('checkout.session.completed', sesionPagada(p1))).d.resultado, 'ya_pagado');
     assert.equal(resend.llamadas.length, antes + 1);
-    const { d: v } = await jsonDe(await pedir(`/api/tienda/pedido?f=${pedido1.folio}&t=${pedido1.token}`, { cookie }));
-    assert.equal(v.pedido.estado, 'pagado'); assert.equal(v.pedido.pagar_url, null);
+    const v = { pedido: await vistaDe(pedido1.folio, pedido1.token) };
+    assert.equal(v.pedido.pago.estado, 'pagado'); assert.equal(v.pedido.pagar_url, null); assert.equal(v.pedido.envio.estado, 'pendiente'); assert.equal(v.pedido.comprobante_enviado, true); assert.deepEqual(v.pedido.envio.registro, []);
     ok('pago que cuadra → pagado con un solo correo; evento duplicado y aviso repetido no duplican nada');
+    const crudo = resend.llamadas.at(-1);
+    const m = { ...crudo, html: crudo.html.replace(/\u00a0/g, ' '), texto: crudo.texto.replace(/\u00a0/g, ' ') };
+    assert.equal(m.para, cliente.email); assert.equal(m.idem, `pedidos-${p.id}`);
+    const e = enlaceDe(m.texto);
+    assert.deepEqual([e.f, e.t], [pedido1.folio, tokenEsperado(p.id)]);
+    assert.ok(m.html.includes(`href="https://tonyaguirre.com.mx/mi-pedido#f=${pedido1.folio}&amp;t=${e.t}"`));
+    for (const t of ['Ver estado de mi pedido', 'Pago <span', 'recibido', `Pedido ${pedido1.folio}`, 'Playera Tony', 'Talla M · 2 × USD', 'Playera Ranger', 'Talla XL · 1 × USD',
+      'Subtotal', 'USD 105.00', 'Envío', 'USD 8.00', 'Total', 'USD 113.00', 'Calle 1', 'Modo prueba', 'Si el botón no abre', '<!--[if mso]>', 'logo.jpg', 'tazos.jpg']) assert.ok(m.html.includes(t), t);
+    for (const t of ['Ver estado de mi pedido: https://tonyaguirre.com.mx/mi-pedido#f=', '- Playera Tony · Talla M · 2 × USD 35.00 = USD 70.00', 'Total: USD 113.00', 'Envío: USD 8.00']) assert.ok(m.texto.includes(t), t);
+    assert.doesNotMatch(m.html + m.texto, /te avisaremos|te notificaremos|recibirás un correo|localhost|\.webp/i);
+    for (const img of m.html.match(/<img [^>]*>/g)) { assert.match(img, /src="https:\/\/tonyaguirre\.com\.mx\//); assert.match(img, /alt="/); }
+    assert.equal((await vistaDe(e.f, e.t)).pago.estado, 'pagado');
+    ok('correo de pago: botón «Ver estado de mi pedido» + URL en texto del dominio oficial que abre el pedido; desglose de tallas, cantidades, envío y total; sin prometer avisos');
+    const r303 = await pedir(`/pedido?f=${pedido1.folio}&t=${pedido1.token}`);
+    assert.equal(r303.status, 303); assert.equal(r303.headers.get('location'), `/mi-pedido#f=${pedido1.folio}&t=${pedido1.token}`); assert.equal(r303.headers.get('referrer-policy'), 'no-referrer');
+    for (const ruta of ['/pedido', `/pedido?f=${pedido1.folio}`, `/pedido?f=${pedido1.folio}&t=malo`, '/pedido.html']) {
+      const r = await pedir(ruta); assert.equal(r.status, 302, ruta); assert.equal(r.headers.get('location'), '/', ruta);
+    }
+    const pg = await pedir('/mi-pedido');
+    assert.equal(pg.status, 200); const html = await pg.text();
+    assert.equal(pg.headers.get('cache-control'), 'no-store'); assert.equal(pg.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(pg.headers.get('x-robots-tag'), 'noindex, nofollow'); assert.match(pg.headers.get('content-security-policy'), /connect-src 'self'/);
+    assert.match(html, /location\.replace\('\/'\)/); assert.match(html, /\/api\/pedido\/estado/); assert.doesNotMatch(html, /catalogo|Continuar al pago|merch/i);
+    ok('/pedido sin autorización → landing; enlace antiguo válido → /mi-pedido con datos en el fragmento; /mi-pedido no-store, noindex, CSP y sin tienda');
   }
   {
     const antes = resend.llamadas.length;
@@ -437,6 +501,70 @@ try {
     const c = await cron();
     assert.deepEqual(c.pedidos, {}); assert.equal(resend.llamadas.length, antes);
     ok('cron no envía correo de pedido a pedidos en revisión (solo pagados y validados)');
+  }
+
+  console.log('Reintento del correo de pago');
+  {
+    const { d } = await crear([{ variante: 'playera-tony-s', cantidad: 1 }, { variante: 'playera-tony-xl', cantidad: 3 }]);
+    const p = await pedidoDe(d.folio);
+    const antes = resend.llamadas.length;
+    resend.fallar = true;
+    assert.equal((await webhook('checkout.session.completed', sesionPagada(p))).d.resultado, 'pagado');
+    resend.fallar = false;
+    assert.equal((await pedidoDe(d.folio)).correo_estado, 'fallido');
+    const c = await cron();
+    assert.equal(c.pedidos.enviado, 1);
+    const intentos = resend.llamadas.slice(antes);
+    assert.equal(intentos.length, 2); assert.deepEqual(intentos.map(x => x.idem), [`pedidos-${p.id}`, `pedidos-${p.id}`]);
+    assert.equal(enlaceDe(intentos[0].texto).url, enlaceDe(intentos[1].texto).url);
+    assert.equal((await vistaDe(d.folio, enlaceDe(intentos[1].texto).t)).pago.estado, 'pagado');
+    assert.match(intentos[1].texto.replace(/\u00a0/g, ' '), /Talla XL · 3 × USD 35\.00 = USD 105\.00/);
+    assert.deepEqual((await cron()).pedidos, {}); assert.equal(resend.llamadas.length, antes + 2);
+    const row = await pedidoDe(d.folio); assert.equal(row.correo_estado, 'enviado'); assert.doesNotMatch(row.correo_error || '', /@/);
+    ok('Resend cae: el pago queda confirmado; el cron reenvía con la misma clave de idempotencia y el mismo enlace firmado; no hay tercer envío');
+  }
+
+  console.log('Preparación y envío (administración)');
+  {
+    const folio = pedido1.folio, token = pedido1.token;
+    const post = (cuerpo, opts) => admin('/api/admin/envio', { metodo: 'POST', cuerpo: { folio, ...cuerpo }, ...opts });
+    assert.equal((await pedir('/api/admin/envio', { metodo: 'POST', cuerpo: { folio, estado: 'preparando' } })).status, 401);
+    assert.equal((await pedir('/api/admin/envio', { cab: { authorization: 'Bearer otra' } })).status, 401);
+    const pendiente = (await crear([{ variante: 'playera-tony-m', cantidad: 1 }])).d;
+    assert.equal((await post({ folio: pendiente.folio, estado: 'preparando' })).status, 409);
+    const enRevision = (await db.query(`select folio from pedidos where estado = 'en_revision' limit 1`)).rows[0].folio;
+    assert.equal((await post({ folio: enRevision, estado: 'preparando' })).status, 409);
+    assert.equal((await post({ estado: 'perdido' })).status, 422);
+    assert.ok((await jsonDe(await post({ estado: 'enviado' }))).d.errores.paqueteria);
+    assert.ok((await jsonDe(await post({ estado: 'enviado', paqueteria: 'DHL', rastreo_url: 'http://x.test' }))).d.errores.rastreo_url);
+    assert.equal((await post({ folio: 'TA-ZZZZZZ', estado: 'preparando' })).status, 404);
+    assert.equal((await vistaDe(folio, token)).envio.estado, 'pendiente');
+    ok('envío admin: sin ADMIN_KEY → 401; pedido sin pagar o en revisión → 409; etapa, paquetería o URL inválidas → 422; nada cambia');
+    const r1 = await jsonDe(await post({ estado: 'preparando', nota: 'Empacado' }));
+    assert.equal(r1.r.status, 200); assert.equal(r1.d.pedido.envio.estado, 'preparando');
+    let v = await vistaDe(folio, token);
+    assert.equal(v.envio.estado, 'preparando'); assert.deepEqual(v.envio.registro.map(x => x.clave), ['preparando']); assert.equal(v.envio.guia, null);
+    await post({ estado: 'enviado', paqueteria: 'DHL Express', guia: '1234 5678 90', rastreo_url: 'https://www.dhl.com/mx-es/home/rastreo.html?tracking-id=1234567890' });
+    v = await vistaDe(folio, token);
+    assert.deepEqual([v.envio.estado, v.envio.paqueteria, v.envio.guia], ['enviado', 'DHL Express', '1234 5678 90']); assert.match(v.envio.rastreo_url, /^https:\/\/www\.dhl\.com/);
+    assert.deepEqual(v.envio.registro.map(x => x.clave), ['preparando', 'enviado']);
+    const correos = resend.llamadas.length;
+    assert.equal((await post({ estado: 'preparando' })).status, 409);
+    const rc = await jsonDe(await post({ estado: 'preparando', corregir: true }));
+    assert.equal(rc.d.pedido.envio.estado, 'preparando'); assert.equal(rc.d.pedido.envio.enviado_en, null);
+    v = await vistaDe(folio, token); assert.deepEqual(v.envio.registro.map(x => x.clave), ['preparando']); assert.equal(v.envio.guia, null);
+    await post({ estado: 'entregado', paqueteria: 'DHL Express', guia: '1234567890' });
+    v = await vistaDe(folio, token); assert.deepEqual(v.envio.registro.map(x => x.clave), ['preparando', 'enviado', 'entregado']); assert.equal(v.envio.guia, '1234567890');
+    assert.equal(resend.llamadas.length, correos);
+    const hist = (await db.query('select h.estado from pedido_envio_historial h join pedidos p on p.id = h.pedido_id where p.folio = $1 order by h.id', [folio])).rows.map(x => x.estado);
+    assert.deepEqual(hist, ['preparando', 'enviado', 'preparando', 'entregado']);
+    ok('preparando → enviado (paquetería, guía y rastreo) → corrección explícita → entregado: el comprador ve solo etapas registradas con fecha; historial guardado; sin correos');
+    const lista = (await jsonDe(await admin('/api/admin/envio'))).d.pedidos;
+    assert.ok(lista.length >= 1); assert.equal(lista.some(x => x.folio === folio), false);
+    assert.equal(JSON.stringify(lista).includes('@'), false);
+    const det = (await jsonDe(await admin(`/api/admin/envio?folio=${folio}`))).d.pedido;
+    assert.equal(det.cliente.direccion.calle, 'Calle 1'); assert.equal(det.cliente.telefono, cliente.telefono); assert.equal(det.historial.length, 4);
+    ok('admin: lista de pagados por entregar sin datos personales; detalle por folio con dirección y teléfono para surtir');
   }
 
   console.log('Cobertura de envío');
@@ -491,6 +619,62 @@ try {
     ok('real: falla de Stripe al crear la sesión → 502, pedido cancelado y pieza devuelta');
     await cobertura(null);
     await db.query(`update variantes set stock = null`);
+  }
+
+  console.log('Tienda abierta al público');
+  {
+    const { faltantesCompra } = await import('../api/_lib/tienda.js');
+    const guardado = { ...process.env };
+    const con = (env, publico, p) => { for (const k of ['PEDIDOS_CLAVE', 'STRIPE_WEBHOOK_SECRET', 'CORREO_ACTIVO', 'CORREO_REMITENTE', 'RESEND_API_KEY', 'CORREO_SOLO_A']) delete process.env[k]; Object.assign(process.env, env); return faltantesCompra({ publico, pasarela: p }); };
+    const completo = { PEDIDOS_CLAVE, STRIPE_WEBHOOK_SECRET: 'whsec_x', CORREO_ACTIVO: '1', CORREO_REMITENTE: 'Tony <compra@tonyaguirre.com.mx>', RESEND_API_KEY: 're_x' };
+    const live = { disponible: true, modo: 'real' }, test = { disponible: true, modo: 'prueba' };
+    assert.deepEqual(con(completo, true, live), []);
+    assert.ok(con({ ...completo, PEDIDOS_CLAVE: 'corta' }, true, live).includes('PEDIDOS_CLAVE'));
+    assert.ok(con({ ...completo, PEDIDOS_CLAVE: '' }, false, test).includes('PEDIDOS_CLAVE'));
+    assert.ok(con({ ...completo, STRIPE_WEBHOOK_SECRET: '' }, true, live).includes('STRIPE_WEBHOOK_SECRET'));
+    assert.ok(con({ ...completo, STRIPE_WEBHOOK_SECRET: '' }, false, live).includes('STRIPE_WEBHOOK_SECRET'));
+    assert.match(con(completo, true, test).join(), /clave de prueba/);
+    assert.ok(con(completo, true, { disponible: false, modo: 'prueba', motivo: 'sin_clave' }).includes('STRIPE_SECRET_KEY'));
+    assert.ok(con(completo, true, { disponible: false, modo: 'real', motivo: 'live_bloqueada' }).includes('PAGOS_REALES'));
+    assert.match(con({ ...completo, CORREO_SOLO_A: 'hola@tonyaguirre.com.mx' }, true, live).join(), /CORREO_SOLO_A/);
+    assert.match(con({ ...completo, CORREO_ACTIVO: '0' }, true, live).join(), /correo/);
+    assert.deepEqual(con({ PEDIDOS_CLAVE }, false, test), []);
+    for (const k of Object.keys(process.env)) if (!(k in guardado)) delete process.env[k];
+    Object.assign(process.env, guardado);
+    ok('requisitos: público exige clave live + PAGOS_REALES, webhook, PEDIDOS_CLAVE y correo sin restricción; la prueba privada solo PEDIDOS_CLAVE');
+
+    const srvPub = await arrancar(P_PUB, { MERCH_ESTADO: 'abierta', STRIPE_SECRET_KEY: 'sk_test_local' });
+    const srvPubReal = await arrancar(P_PUB_REAL, { MERCH_ESTADO: 'abierta', STRIPE_SECRET_KEY: 'sk_live_simulada', PAGOS_REALES: '1', CORREO_SOLO_A: '' });
+    try {
+      const PUB = `http://localhost:${P_PUB}`, PUB_REAL = `http://localhost:${P_PUB_REAL}`;
+      await cobertura(['MX']); await db.query(`update variantes set stock = 2 where id = 'playera-tazos-m'`);
+      const cat = (await jsonDe(await pedir('/api/tienda/catalogo', { base: PUB }))).d;
+      assert.equal(cat.compra_disponible, false); assert.equal(cat.vista_previa, false); assert.equal('faltan' in cat, false);
+      const antes = (await db.query('select count(*)::int n from pedidos')).rows[0].n;
+      const { r, d } = await jsonDe(await pedir('/api/tienda/pedido', { base: PUB, metodo: 'POST', cuerpo: { lineas: [{ variante: 'playera-tazos-m', cantidad: 1 }], cliente } }));
+      assert.equal(r.status, 503); assert.equal(d.error, 'tienda_no_lista'); assert.equal('faltan' in d, false);
+      assert.equal((await db.query('select count(*)::int n from pedidos')).rows[0].n, antes); assert.equal(await stockDe('playera-tazos-m'), 2);
+      const prev = await jsonDe(await pedir('/api/tienda/pedido', { base: PUB, metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'playera-tazos-m', cantidad: 1 }], cliente } }));
+      assert.equal(prev.r.status, 201); assert.equal(await stockDe('playera-tazos-m'), 2);
+      assert.equal((await jsonDe(await pedir('/api/tienda/catalogo', { base: PUB, cookie }))).d.vista_previa, true);
+      ok('Merch abierta con clave de prueba: el público no compra ni aparta (503, 0 pedidos); la prueba privada sigue funcionando sin tocar stock');
+      const real = await jsonDe(await pedir('/api/tienda/pedido', { base: PUB_REAL, metodo: 'POST', cuerpo: { lineas: [{ variante: 'playera-tazos-m', cantidad: 2 }], cliente } }));
+      assert.equal(real.r.status, 201); assert.equal(await stockDe('playera-tazos-m'), 0);
+      assert.equal((await pedir('/api/tienda/pedido', { base: PUB_REAL, metodo: 'POST', cuerpo: { lineas: [{ variante: 'playera-tazos-m', cantidad: 1 }], cliente } })).status, 409);
+      const pr = await pedidoDe(real.d.folio);
+      const n0 = resend.llamadas.length;
+      assert.equal((await webhook('checkout.session.completed', sesionPagada(pr), { livemode: true })).d.resultado, 'pagado');
+      const m = resend.llamadas.at(-1); assert.equal(resend.llamadas.length, n0 + 1); assert.doesNotMatch(m.html, /Modo prueba/);
+      assert.equal((await vistaDe(real.d.folio, enlaceDe(m.texto).t)).pago.estado, 'pagado');
+      ok('Merch abierta con configuración completa: compra pública real, stock apartado, 409 al agotarse, pago confirmado y correo con su enlace');
+      await db.query(`update variantes set stock = null`); await cobertura(null);
+    } finally { srvPub.kill(); srvPubReal.kill(); }
+    const lista = await jsonDe(await admin('/api/admin/tienda'));
+    assert.equal(lista.r.status, 200); assert.equal(lista.d.lista_para_publico, false); assert.equal(lista.d.migracion_envio, true);
+    assert.match(lista.d.faltan.join(), /clave de prueba/); assert.match(lista.d.faltan.join(), /paises_envio/); assert.match(lista.d.faltan.join(), /existencias/);
+    assert.equal(JSON.stringify(lista.d).includes('sk_test'), false);
+    assert.equal((await pedir('/api/admin/tienda')).status, 401);
+    ok('GET /api/admin/tienda (ADMIN_KEY) dice qué falta para vender, sin mostrar secretos');
   }
 
   console.log('Conciliación del cron');

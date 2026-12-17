@@ -1,4 +1,5 @@
 import { q } from './db.js';
+import { redactar } from './seguridad.js';
 
 /*
  * Correo saliente con dos proveedores intercambiables:
@@ -111,8 +112,9 @@ export async function procesarCorreo(tabla, id, construir, { permitirPendiente =
     );
     return { estado: 'enviado' };
   } catch (e) {
-    await q(`update ${tabla} set correo_estado = 'fallido', correo_error = $2 where id = $1`, [id, String(e.message || e).slice(0, 500)]);
-    console.error('[correo]', tabla, id, e.message);
+    const motivo = redactar(e.message || e).slice(0, 500);
+    await q(`update ${tabla} set correo_estado = 'fallido', correo_error = $2 where id = $1`, [id, motivo]);
+    console.error('[correo]', tabla, id, motivo);
     return { estado: 'fallido' };
   }
 }

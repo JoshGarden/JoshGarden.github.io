@@ -41,8 +41,10 @@ async function llamar(ruta, { metodo = 'POST', cuerpo, idem } = {}) {
   return datos;
 }
 
-export async function crearSesionCheckout({ pedido, lineas, base, token }) {
-  const volver = `${base}/pedido?f=${encodeURIComponent(pedido.folio)}&t=${encodeURIComponent(token)}`;
+export async function crearSesionCheckout({ pedido, lineas, base }) {
+  // Las URLs de regreso quedan guardadas en Stripe: llevan solo el folio, nunca el token del pedido.
+  // El navegador que pagó conserva el token en sessionStorage; en otro dispositivo se usa el enlace del correo.
+  const volver = `${base}/mi-pedido?f=${encodeURIComponent(pedido.folio)}`;
   const resumen = lineas.map(l => `${l.variante_id}:${l.cantidad}`).join(',').slice(0, 500);
   const cuerpo = {
     mode: 'payment',

@@ -32,7 +32,8 @@ const servidor = http.createServer(async (req, res) => {
     for (const r of conf.routes) {
       if (r.handle) break;
       if (!new RegExp(`^${r.src}$`).test(url.pathname)) continue;
-      if (r.headers) Object.assign(extra, r.headers);
+      // Como Vercel: los encabezados de rutas posteriores reemplazan a los anteriores (sin distinguir mayúsculas).
+      if (r.headers) for (const [k, v] of Object.entries(r.headers)) extra[k.toLowerCase()] = v;
       if (r.continue) continue;
       if (r.status && !r.dest) { respuesta = new Response('Not Found', { status: r.status }); break; }
       if (r.dest) { respuesta = await funcion(r.dest, req, url); break; }

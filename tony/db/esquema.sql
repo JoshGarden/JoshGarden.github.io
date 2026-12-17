@@ -113,3 +113,26 @@ alter table pedidos add constraint pedidos_estado_check
 -- Datos del evento (sin datos personales) para poder revisar a mano.
 alter table eventos_pasarela add column if not exists pedido_id uuid;
 alter table eventos_pasarela add column if not exists detalle jsonb;
+
+alter table pedidos add column if not exists envio_estado text not null default 'pendiente'
+  check (envio_estado in ('pendiente','preparando','enviado','entregado'));
+alter table pedidos add column if not exists envio_paqueteria    text;
+alter table pedidos add column if not exists envio_guia          text;
+alter table pedidos add column if not exists envio_rastreo_url   text;
+alter table pedidos add column if not exists envio_preparando_en timestamptz;
+alter table pedidos add column if not exists envio_enviado_en    timestamptz;
+alter table pedidos add column if not exists envio_entregado_en  timestamptz;
+alter table pedidos add column if not exists envio_actualizado   timestamptz;
+
+-- Cada etapa que registra un administrador (quién la vio y cuándo, para no depender de la memoria).
+create table if not exists pedido_envio_historial (
+  id          bigint generated always as identity primary key,
+  pedido_id   uuid not null references pedidos(id) on delete cascade,
+  estado      text not null,
+  paqueteria  text,
+  guia        text,
+  rastreo_url text,
+  nota        text,
+  creado      timestamptz not null default now()
+);
+create index if not exists pedido_envio_historial_pedido on pedido_envio_historial (pedido_id, creado);

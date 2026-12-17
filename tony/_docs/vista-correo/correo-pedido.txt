@@ -1,0 +1,31 @@
+Asunto: Pago recibido · pedido TA-EJEMPL
+
+TONY AGUIRRE · PEDIDO TA-EJEMPL
+
+PAGO RECIBIDO
+
+MODO PRUEBA: no se realizó ningún cobro real.
+
+Gracias, Nombre Apellido. Stripe confirmó tu pago el 18 de diciembre de 2026 a las 7:12 p.m. (hora CDMX).
+
+- Playera Tony · Talla M · 2 × USD 35.00 = USD 70.00
+- Playera Ranger · Talla XL · 1 × USD 35.00 = USD 35.00
+
+Subtotal: USD 105.00
+Envío: USD 8.00
+Total: USD 113.00
+
+Envío a:
+Nombre Apellido
+Calle Ejemplo 123
+Centro
+06000 Ciudad de México
+CDMX
+México
+
+Ver estado de mi pedido: https://tonyaguirre.com.mx/mi-pedido#f=TA-EJEMPL&t=sUMAeFoVSIwteQpZCZJMuxd4Xa_q3MKW
+Ahí ves el estado de tu pago y, cuando los registremos, la preparación y la guía de envío. El enlace es personal: no lo compartas.
+¿Dudas? Responde a este correo.
+
+—
+Recibiste este correo porque hiciste el pedido TA-EJEMPL en tonyaguirre.com.mx.
