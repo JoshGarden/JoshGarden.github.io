@@ -6,9 +6,10 @@ Este documento no contiene claves; los valores reales se capturan solo en Vercel
 ## 1. Qué hace el código hoy
 
 - **Checkout** (`api/_lib/stripe.js`, REST sin SDK):
-  - Crea una sesión `mode=payment` con `locale=es` y solo tarjeta (`payment_method_types[]=card`).
+  - Usa la versión `2026-11-18.endive` de Stripe y crea una sesión `mode=payment` con `locale=es` y solo tarjeta (`allowed_payment_method_types[0]=card`).
   - Línea por producto+talla: nombre «Producto · Talla X», `unit_amount` y `currency` del servidor, y `metadata.variante_id`/`talla`.
   - Envío fijo por pedido como `shipping_options[0]` (importe de `ajustes.tienda.envio_centavos`).
+  - Cada sesión desactiva la conversión automática de Stripe con `adaptive_pricing[enabled]=false` para mostrar los productos y el envío en USD en ambos países.
   - `client_reference_id` y `metadata.pedido_id` = id del pedido; `metadata.lineas` = `variante:cantidad,…`.
   - `Idempotency-Key: checkout-<pedido>`.
   - `expires_at` = reserva de 31 min (Stripe exige ≥ 30).

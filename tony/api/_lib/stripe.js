@@ -35,6 +35,7 @@ async function llamar(ruta, { metodo = 'POST', cuerpo, idem } = {}) {
     method: metodo,
     headers: {
       authorization: `Bearer ${clave}`,
+      'stripe-version': '2026-11-18.endive',
       'content-type': 'application/x-www-form-urlencoded',
       ...(idem ? { 'idempotency-key': idem } : {}),
     },
@@ -56,7 +57,9 @@ export async function crearSesionCheckout({ pedido, lineas, base }) {
     locale: 'es',
     customer_email: pedido.email,
     client_reference_id: pedido.id,
-    payment_method_types: ['card'],
+    allowed_payment_method_types: ['card'],
+    // Mantener la misma moneda desde el carrito hasta el recibo, también en México.
+    adaptive_pricing: { enabled: false },
     expires_at: Math.floor(new Date(pedido.reserva_expira).getTime() / 1000),
     success_url: `${volver}&regreso=1`,
     cancel_url: `${volver}&cancelado=1`,

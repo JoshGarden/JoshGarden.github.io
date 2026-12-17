@@ -52,7 +52,7 @@ const srvStripe = http.createServer(async (req, res) => {
     return enviar(200, { id, object: 'checkout.session', status: 'open', payment_status: 'unpaid', livemode: false, ...stripe.estados[id] });
   }
   const f = new URLSearchParams(b);
-  stripe.sesiones.push({ ruta: req.url, idem: req.headers['idempotency-key'], clave: req.headers.authorization, f });
+  stripe.sesiones.push({ ruta: req.url, idem: req.headers['idempotency-key'], version: req.headers['stripe-version'], clave: req.headers.authorization, f });
   if (stripe.fallar) return enviar(500, { error: { message: 'caída' } });
   const id = 'cs_test_' + stripe.sesiones.length;
   enviar(200, { id, url: 'https://checkout.stripe.test/' + id });
@@ -351,6 +351,11 @@ try {
     assert.equal(r.status, 201); assert.match(d.folio, /^TA-[A-Z0-9]{6}$/); assert.match(d.pagar_url, /checkout\.stripe\.test/);
     pedido1 = d;
     const s = stripe.sesiones.at(-1).f;
+    assert.equal(stripe.sesiones.at(-1).version, '2026-11-18.endive');
+    assert.deepEqual([...s].filter(([k]) => k.includes('payment_method_types')), [['allowed_payment_method_types[0]', 'card']]);
+    assert.equal(s.get('adaptive_pricing[enabled]'), 'false');
+    assert.equal(s.get('shipping_options[0][shipping_rate_data][fixed_amount][currency]'), 'usd');
+    ok('Checkout solicita solo tarjeta con la versión de Stripe verificada en la tienda');
     assert.equal(s.get('mode'), 'payment'); assert.equal(s.get('line_items[0][price_data][unit_amount]'), '3500');
     assert.equal(s.get('line_items[0][quantity]'), '2'); assert.equal(s.get('line_items[0][price_data][currency]'), 'usd');
     assert.equal(s.get('line_items[0][price_data][product_data][metadata][variante_id]'), 'playera-tony-m');
