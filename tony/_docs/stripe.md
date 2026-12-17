@@ -1,7 +1,6 @@
 # Tony Aguirre · Conectar Stripe (último paso)
 
-Estado al 8 dic 2026 (commit en master): el código de pagos está terminado y probado con un Stripe simulado.
-En producción **no hay ninguna variable de Stripe**, así que la tienda (cerrada al público) no puede cobrar.
+Las pruebas locales simulan Stripe y Resend. Antes de abrir, verificar la cuenta de cobro en Stripe, revisar `GET /api/admin/tienda` con autenticación y completar la prueba de compra privada de la sección 4.
 Este documento no contiene claves; los valores reales se capturan solo en Vercel.
 
 ## 1. Qué hace el código hoy
@@ -69,25 +68,23 @@ Requisito: variables de prueba cargadas y la vista previa abierta con `/merch?ac
    - En Stripe → Webhooks, la entrega devolvió 200 con `resultado: "pagado"`.
    - Reenviar el mismo evento desde Stripe devuelve `duplicado`.
 5. Repetir el pedido, abandonarlo en Checkout y esperar al vencimiento (o expirar la sesión desde el Dashboard). El pedido pasa a «expirado».
-6. El correo solo sale si `CORREO_ACTIVO=1`. Esa prueba la hace quien conecte Resend; no activar desde aquí.
+6. Con `CORREO_ACTIVO=1`, comprobar en el buzón de prueba que llega una sola confirmación y que el botón de estado funciona también en otra pestaña, sin acceso a la vista previa.
 
 Equivalente local, sin Stripe real:
 
 ```
+node --test pruebas/drop.test.mjs
+# Esta suite vacía las tablas de la base local desechable.
 DATABASE_URL=postgres://…@localhost:…/tony_pruebas node pruebas/e2e.mjs
 ```
 
-Son 66 comprobaciones (17 dic) e incluyen los casos de importe/moneda ausentes, `livemode` incorrecto, conciliación, enlace firmado del pedido, correo de pago, envío administrativo y la tienda abierta al público con configuración incompleta o completa.
+Las cuatro pruebas de apertura y las 67 comprobaciones del flujo incluyen los casos de importe/moneda ausentes, `livemode` incorrecto, conciliación, enlace firmado del pedido, correo de pago, envío administrativo y la tienda abierta al público con configuración incompleta o completa.
 
-## 5. Requisitos pendientes para abrir ventas (decisión de Israel / Tony)
+## 5. Antes de abrir ventas
 
-1. **Cuenta de Stripe del titular**: país del negocio, datos fiscales y cuenta bancaria de depósito. No se crea por nosotros.
-2. **Existencias reales por talla**. En modo real, una variante sin existencia confirmada no se vende. Se cargan en la base:
-   `update variantes set stock = <número confirmado> where id = 'playera-<diseño>-<talla>';`
-3. **Cobertura de envío**. Sin ella, el checkout real responde 503. Se carga con códigos ISO-2:
-   `update ajustes set valor = jsonb_set(valor, '{paises_envio}', '["<ISO>", …]') where clave = 'tienda';`
-   Además, confirmar si US$8 por pedido vale para todos esos países.
-4. **Precios definitivos** (hoy US$35 por playera y US$8 de envío, valores iniciales indicados por Israel).
-5. **Aviso de privacidad y términos de compra** con los datos reales del responsable. No redactarlos con datos supuestos.
-6. **Correo transaccional**: Resend verificado y `CORREO_*` configuradas. Lo conecta Israel.
-7. **Abrir la Merch**: `MERCH_ESTADO=abierta` y volver a desplegar. Solo con la instrucción explícita de Israel.
+1. Verificar que Stripe haya habilitado cobros y depósitos para el comercio. Conectar las claves del mismo modo y comprobar los cuatro eventos.
+2. Cargar las existencias confirmadas por talla. Un total por modelo no determina cuántas piezas hay de cada talla. Antes de abrir, revisar la suma por modelo y comprobar que los apartados descuenten solo la variante elegida.
+3. Verificar la cobertura de envío de México y Estados Unidos (`MX` y `US`), el precio de USD 35 por playera y el envío de USD 8 una sola vez por pedido.
+4. Revisar los términos de compra y el aviso de privacidad con los datos del responsable.
+5. Validar que las confirmaciones de pago de Resend lleven al pedido correcto. Los cambios de envío se registran como se describe en [pedidos.md](pedidos.md).
+6. Para la apertura autorizada, configurar `MERCH_ESTADO=abierta` y volver a desplegar. Las rutas públicas de la tienda se mantienen cerradas hasta `DROP_AT`, incluso si el interruptor se prepara antes. La portada consulta al servidor al llegar a cero y solo ofrece el enlace si hay pagos reales y correo habilitados. Si la tienda continúa cerrada, sigue disponible la lista de espera.

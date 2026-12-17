@@ -157,15 +157,16 @@ try {
     ok('alta nueva guardada + confirmación enviada una vez');
     const m = resend.llamadas[0];
     assert.equal(m.asunto, 'Ya estás en la lista · Tony Aguirre'); assert.equal(m.responder, 'compra@tonyaguirre.com.mx');
-    for (const t of ['Ya estás', 'en la lista', 'Registramos', 'a@prueba.test', 'Próximo drop', '18 dic', 'viernes · 7:00 PM', 'Hora de la Ciudad de México · 2026',
-      'Ver la cuenta regresiva', 'alt="TONY AGUIRRE"', 'https://tonyaguirre.com.mx/assets/correo/hero.jpg', 'https://tonyaguirre.com.mx/assets/correo/tazos.jpg',
-      'display:none', 'El próximo drop llega el viernes 18 de diciembre a las 7:00 PM, hora CDMX', '<!--[if mso]>', 'max-width:600px']) assert.ok(m.html.includes(t), t);
+    for (const t of ['Ya estás', 'en la lista', 'Registramos', 'a@prueba.test', 'alt="TONY AGUIRRE"',
+      'https://tonyaguirre.com.mx/assets/correo/hero.jpg', 'https://tonyaguirre.com.mx/assets/correo/tazos.jpg',
+      'display:none', '<!--[if mso]>', 'max-width:600px']) assert.ok(m.html.includes(t), t);
+    // La confirmación puede salir después del drop, por ejemplo en un reintento del cron.
+    assert.ok(m.html.includes('Ver la cuenta regresiva') || m.html.includes('Visitar el sitio'));
     assert.doesNotMatch(m.html, /\.webp|src="http:|src="https?:\/\/localhost|acceso anticipado|compra disponible|ya puedes comprar|tienda abierta/i);
     for (const src of m.html.match(/<img [^>]*>/g)) { assert.match(src, /src="https:\/\//); assert.match(src, /alt="/); assert.match(src, /width="\d+"/); }
     assert.match(m.texto, /YA ESTÁS EN LA LISTA/); assert.match(m.texto, /Registramos a@prueba\.test/);
-    assert.match(m.texto, /Próximo drop: viernes 18 de diciembre de 2026, 7:00 PM \(hora de la Ciudad de México\)/);
     assert.match(m.texto, /http:\/\/localhost:5330/); assert.doesNotMatch(m.texto, /</);
-    ok('confirmación: asunto, preheader, fecha del drop 18 dic 7:00 PM CDMX, CTA, imágenes JPG por HTTPS con alt y ancho, versión texto; sin WebP ni promesas de compra');
+    ok('confirmación: asunto, preheader, CTA, imágenes JPG por HTTPS con alt y ancho, versión texto; sin WebP ni promesas de compra');
     for (const ruta of ['/assets/correo/hero.jpg', '/assets/correo/tazos.jpg', '/assets/correo/logo.jpg']) {
       const r = await pedir(ruta); assert.equal(r.status, 200, ruta); assert.equal(r.headers.get('content-type'), 'image/jpeg', ruta);
     }

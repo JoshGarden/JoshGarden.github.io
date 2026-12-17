@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { correoSuscripcion } from '../api/_lib/plantillas.js';
 import { merchAbierta, exigirTienda } from '../api/_lib/seguridad.js';
 
 const js = await readFile(new URL('../drop.js', import.meta.url), 'utf8');
@@ -67,4 +68,24 @@ test('al llegar a cero se vuelve a consultar al servidor antes de mostrar la tie
 test('la copia en GitHub lleva al dominio de la tienda únicamente con venta habilitada', async () => {
   const {ui} = await pagina([listo], 'https://tony-aguirre.vercel.app');
   assert.equal(ui.comprar.href, 'https://tonyaguirre.com.mx/merch');
+});
+
+test('la confirmación anuncia el drop solo mientras la fecha sea futura, también al reintentar', t => {
+  const original = process.env.DROP_AT;
+  t.after(() => { if (original === undefined) delete process.env.DROP_AT; else process.env.DROP_AT = original; });
+  process.env.DROP_AT = drop;
+  const alta = {email: 'registro@prueba.test'};
+  const antes = correoSuscripcion(alta, Date.parse(drop) - 1);
+  for (const texto of ['Próximo drop', '18 dic', 'viernes · 7:00 PM', 'Hora de la Ciudad de México · 2026',
+    'Ver la cuenta regresiva', 'El próximo drop llega el viernes 18 de diciembre a las 7:00 PM, hora CDMX']) {
+    assert.ok(antes.html.includes(texto), texto);
+  }
+  assert.match(antes.texto, /Próximo drop: viernes 18 de diciembre de 2026, 7:00 PM \(hora de la Ciudad de México\)/);
+  for (const ms of [0, 900000]) {
+    const m = correoSuscripcion(alta, Date.parse(drop) + ms);
+    for (const v of [m.html, m.texto]) {
+      assert.match(v, /Visitar el sitio/);
+      assert.doesNotMatch(v, /próximo drop|cuenta regresiva|18 dic|7:00 PM/i);
+    }
+  }
 });

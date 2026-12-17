@@ -28,10 +28,10 @@ const C = { rojo: '#e3141b', crema: '#f4ebdd', blanco: '#ffffff', gris: '#9b918a
 const TITULAR = `'Oswald','Arial Narrow','Helvetica Neue',Arial,sans-serif`;
 const TEXTO = `'Archivo Narrow','Arial Narrow','Helvetica Neue',Arial,sans-serif`;
 
-/** Partes de la fecha del drop en hora de la Ciudad de México (o null si DROP_AT no es válida). */
-export function partesDrop() {
+/** Partes de la fecha del drop en hora de la Ciudad de México (o null si la fecha ya pasó o no es válida). */
+export function partesDrop(ahora = Date.now()) {
   const iso = fechaDrop();
-  if (!iso) return null;
+  if (!iso || Date.parse(iso) <= ahora) return null;
   const timeZone = 'America/Mexico_City';
   const f = new Intl.DateTimeFormat('es-MX', { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
     .formatToParts(new Date(iso));
@@ -104,8 +104,9 @@ Si no fuiste tú, responde a este correo y te quitamos de la lista.<br><br>
 }
 
 /** Confirmación de alta en la lista de espera. Solo usa el correo registrado: el formulario no pide más datos. */
-export function correoSuscripcion(fila) {
-  const d = partesDrop();
+export function correoSuscripcion(fila, ahora = Date.now()) {
+  const d = partesDrop(ahora);
+  const accion = d ? 'Ver la cuenta regresiva' : 'Visitar el sitio';
   const img = imagenes();
   const asunto = 'Ya estás en la lista · Tony Aguirre';
   const pre = d
@@ -135,7 +136,7 @@ export function correoSuscripcion(fila) {
   Te escribiremos a este correo con las novedades del lanzamiento.
 </td></tr>
 ${bloqueFecha}
-<tr><td class="pad" align="center" style="padding:0 40px 34px">${boton('Ver la cuenta regresiva', sitio())}</td></tr>
+<tr><td class="pad" align="center" style="padding:0 40px 34px">${boton(accion, sitio())}</td></tr>
 <tr><td align="center" style="padding:0;font-size:0;line-height:0">
   <img src="${img}/assets/correo/tazos.jpg" width="600" alt="" style="display:block;width:100%;max-width:600px;height:auto;border:0;outline:none">
 </td></tr>
@@ -151,7 +152,7 @@ ${pie(fila.email)}`);
     'Te escribiremos a este correo con las novedades del lanzamiento.',
     ...(d ? ['', `Próximo drop: ${d.largo}.`] : []),
     '',
-    `Ver la cuenta regresiva: ${sitio()}`,
+    `${accion}: ${sitio()}`,
     '',
     '—',
     `Recibiste este correo porque registraste ${fila.email} en la lista de espera de ${dominio()}.`,
