@@ -29,7 +29,7 @@ const { default: pg } = await import('pg');
 const P_PRUEBA = 5330, P_RESEND = 5331, P_STRIPE = 5332, P_REAL = 5333, P_CERO = 5334, P_PUB = 5335, P_PUB_REAL = 5336;
 const PEDIDOS_CLAVE = 'clave-de-pedidos-local-de-32-caracteres-o-mas';
 const BASE = `http://localhost:${P_PRUEBA}`, BASE_REAL = `http://localhost:${P_REAL}`;
-const WHSEC = 'whsec_prueba_local';
+const WHSEC = 'whsec_prueba_local', WH_SANDBOX = 'whsec_sandbox_local';
 const PREVIEW = 'clave-preview-local';
 
 /* ---------- simuladores ---------- */
@@ -76,6 +76,7 @@ const envBase = {
   CORREO_ACTIVO: '1', CORREO_REMITENTE: 'Tony Aguirre <compra@tonyaguirre.com.mx>', CORREO_SOLO_A: 'a@prueba.test,b@prueba.test,hola@tonyaguirre.com.mx,nadie@tonyaguirre.com.mx', CORREO_RESPONDER_A: 'compra@tonyaguirre.com.mx',
   RESEND_API_KEY: 're_local', RESEND_API_BASE: `http://localhost:${P_RESEND}`,
   STRIPE_API_BASE: `http://localhost:${P_STRIPE}`, STRIPE_WEBHOOK_SECRET: WHSEC,
+  STRIPE_TEST_WEBHOOK_SECRET: WH_SANDBOX, STRIPE_TEST_EMAIL: 'a@prueba.test',
 };
 function arrancar(puerto, extra) {
   const p = spawn(process.execPath, ['scripts/servidor-local.mjs'], {
@@ -108,6 +109,13 @@ let evN = 0;
 const webhook = async (tipo, objeto, { livemode = false, id = `evt_${++evN}`, firma } = {}) => {
   const c = JSON.stringify({ id, type: tipo, livemode, data: { object: objeto } });
   return jsonDe(await fetch(BASE + '/api/pagos/stripe', { method: 'POST', headers: { 'stripe-signature': firma ?? firmar(c) }, body: c }));
+};
+const notificarSandbox = async (p, { clave = WH_SANDBOX, live = false, sesion = {}, eventoId = 'sandbox_' + p.folio } = {}) => {
+  const c = JSON.stringify({ id: eventoId, type: 'checkout.session.completed', livemode: live,
+    data: { object: sesionPagada(p, { livemode: false, ...sesion }) } });
+  const t = Math.floor(Date.now() / 1000);
+  const firma = `t=${t},v1=${crypto.createHmac('sha256', clave).update(`${t}.${c}`).digest('hex')}`;
+  return jsonDe(await fetch(BASE + '/api/pagos/stripe-prueba', { method: 'POST', headers: { 'stripe-signature': firma }, body: c }));
 };
 const sesionPagada = (p, cambios = {}) => ({
   id: p.pasarela_sesion, object: 'checkout.session', payment_status: 'paid', status: 'complete', amount_total: p.total_centavos,
@@ -374,6 +382,25 @@ try {
     ok('estado del pedido sin cookie y con la tienda cerrada: no-store, sin calle/teléfono/correo completo; token ajeno, alterado o de otro folio → 404');
   }
 
+  {
+    const { d } = await crear([{ variante:'playera-tony-m', cantidad: 1 }]);
+    const p = await pedidoDe(d.folio), n = resend.llamadas.length;
+    assert.equal((await notificarSandbox(p, { clave: WHSEC })).r.status, 400);
+    assert.equal((await notificarSandbox(p, { live: true })).r.status, 400);
+    assert.equal((await notificarSandbox(p, { sesion: { livemode: true } })).r.status, 400);
+    assert.equal((await notificarSandbox(p, { sesion: { id: 'otra' } })).d.resultado, 'ignorado');
+    await db.query("update pedidos set email='otro@prueba.test' where id=$1", [p.id]);
+    assert.equal((await notificarSandbox(p)).d.resultado, 'ignorado');
+    assert.equal((await pedidoDe(d.folio)).estado, 'pendiente_pago');
+    assert.equal(resend.llamadas.length, n);
+    ok('el endpoint de pruebas exige clave propia, modo de prueba, sesión y destinatario autorizado');
+    await db.query('update pedidos set email=$1 where id=$2',[p.email, p.id]);
+    assert.equal((await notificarSandbox(p)).d.resultado, 'pagado');
+    assert.equal((await notificarSandbox(p)).d.resultado, 'duplicado');
+    assert.equal(resend.llamadas.length, n + 1);
+    assert.ok(resend.llamadas.at(-1).asunto.startsWith('[Prueba sin cobro]'));
+    ok('prueba verificada: una sola confirmación aunque Stripe repita el aviso');
+  }
   console.log('Inventario aislado en modo prueba');
   {
     await db.query(`update variantes set stock = 1 where id = 'playera-tazos-s'`);
@@ -607,6 +634,9 @@ try {
     assert.equal((await crear([{ variante: 'playera-tazos-s', cantidad: 1 }], { base: BASE_REAL })).r.status, 409);
     ok('real: reserva atómica (pide 2 con 1 → 409; aparta 1 → stock 0; el siguiente → 409)');
     const pr = await pedidoDe(real1.folio);
+    assert.equal((await notificarSandbox(pr)).d.resultado, 'ignorado');
+    assert.equal((await pedidoDe(real1.folio)).estado, 'pendiente_pago');
+    ok('un aviso del sandbox no altera un pedido real aun con folio y sesión coincidentes');
     assert.equal((await webhook('checkout.session.completed', sesionPagada(pr), { livemode: false })).d.resultado, 'en_revision');
     assert.equal(await stockDe('playera-tazos-s'), 0);
     ok('real: pago con livemode=false → en revisión y las piezas siguen apartadas');

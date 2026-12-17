@@ -39,15 +39,16 @@ Este documento no contiene claves; los valores reales se capturan solo en Vercel
   - `checkout.session.async_payment_succeeded`
   - `checkout.session.async_payment_failed`
   - `checkout.session.expired`
-- Registrar un endpoint en **modo prueba** y, cuando se abra la venta, otro en **modo live**. Cada uno tiene su propio signing secret `whsec_…`.
+- Registrar el destino de producción en la URL anterior. El sandbox usa `https://tonyaguirre.com.mx/api/pagos/stripe-prueba`. Cada uno tiene una firma independiente. El segundo solo procesa pedidos de prueba para el buzón interno autorizado, con el mismo identificador de sesión y sin tocar existencias.
 - Usa la versión de API que tenga la cuenta. Solo se leen campos estables de la Checkout Session: `id`, `status`, `payment_status`, `amount_total`, `currency`, `livemode`, `payment_intent`, `metadata`, `client_reference_id`.
 
-## 3. Variables en Vercel (proyecto `tony-aguirre`, entorno Production, tipo Sensitive)
+## 3. Variables en Vercel (proyecto `tony-aguirre`, tipo Sensitive)
 
 | Variable | Modo prueba | Venta real |
 |---|---|---|
-| `STRIPE_SECRET_KEY` | `sk_test_…` (o restringida `rk_test_…` con Checkout Sessions: write) | `sk_live_…` / `rk_live_…` |
-| `STRIPE_WEBHOOK_SECRET` | `whsec_…` del endpoint de prueba | `whsec_…` del endpoint live |
+| `STRIPE_SECRET_KEY` | `rk_test_…` en Preview, solo Checkout Sessions Write | `sk_live_…` / `rk_live_…` |
+| `STRIPE_WEBHOOK_SECRET` | Sin definir | Firma del destino live, en Production |
+| `STRIPE_TEST_WEBHOOK_SECRET` | Firma del sandbox, solo en Production para la ruta pública de pruebas | No autentica pagos reales |
 | `PAGOS_REALES` | no definir | `1` |
 | `PEDIDOS_CLAVE` | ≥ 32 caracteres aleatorios (obligatoria: sin ella no se crean pedidos) | la misma; no rotarla con pedidos activos |
 
@@ -78,7 +79,7 @@ node --test pruebas/drop.test.mjs
 DATABASE_URL=postgres://…@localhost:…/tony_pruebas node pruebas/e2e.mjs
 ```
 
-Las cuatro pruebas de apertura y las 70 comprobaciones del flujo incluyen los casos de importe/moneda ausentes, `livemode` incorrecto, conciliación, enlace firmado del pedido, correo de pago, envío administrativo y la tienda abierta al público con configuración incompleta o completa.
+Las cuatro pruebas de apertura y las 73 comprobaciones del flujo incluyen los casos de importe/moneda ausentes, `livemode` incorrecto, conciliación, enlace firmado del pedido, correo de pago, envío administrativo y la tienda abierta al público con configuración incompleta o completa.
 
 ## 5. Antes de abrir ventas
 
