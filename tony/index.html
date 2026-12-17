@@ -45,7 +45,12 @@
   .aviso-datos{font-weight:500!important;font-size:12px!important;letter-spacing:.04em!important;text-transform:none!important;color:rgba(244,235,221,.7);margin-top:4px!important}
   .cd-kicker{font-family:"Oswald","Arial Narrow",sans-serif;font-weight:600;font-size:clamp(12px,1vw,16px);letter-spacing:.3em;text-transform:uppercase;color:var(--cream);margin-top:clamp(4px,1vh,12px)}
   .cd-fecha{font-weight:600;font-size:clamp(12px,.95vw,15px);letter-spacing:.12em;text-transform:uppercase;color:var(--cream);margin-top:.6em;min-height:1.3em}
-  .countdown[hidden]{display:none}
+  .countdown[hidden],.waitlist[hidden],.comprar[hidden]{display:none}
+  .comprar{display:inline-flex;align-items:center;justify-content:center;min-height:56px;margin:24px 0 64px;
+    border:2px solid var(--red);padding:12px 30px;background:#be1016;color:#fff;
+    text-transform:uppercase;font:400 clamp(18px,2vw,24px)/1.2 Bungee,sans-serif;letter-spacing:.04em}
+  .comprar:hover{background:var(--red-deep)}
+  .comprar:focus-visible{outline:3px solid #fff;outline-offset:5px}
   form input:focus-visible{outline:none}
   form:focus-within{box-shadow:0 0 0 3px rgba(227,20,27,.55)}
   form button:focus-visible{outline:3px solid #fff;outline-offset:-5px}
@@ -95,6 +100,8 @@
     </div>
     <p class="cd-fecha" id="cdFecha"></p>
 
+    <a id="comprar" class="comprar" hidden>Ver playeras</a>
+
     <section class="waitlist" id="lista" aria-labelledby="listaTitulo">
       <h2 id="listaTitulo">Lista de espera</h2>
       <p>Deja tu correo electrónico y sé el primero en enterarte</p>
@@ -117,33 +124,9 @@
 // En Vercel (tonyaguirre.com.mx) la API vive en el mismo dominio; la copia de GitHub Pages la llama por URL absoluta.
 const API = /github\.io$/.test(location.hostname) ? 'https://tony-aguirre.vercel.app' : '';
 
-/* =================== COUNTDOWN =================== */
-// La fecha viene del servidor (DROP_AT). Sin fecha confirmada no se muestra ningún contador.
-(function(){
-  const box = document.getElementById('countdown'), fecha = document.getElementById('cdFecha');
-  const els = {}; box.querySelectorAll('.cd-num').forEach(e=>els[e.dataset.k]=e);
-  const pad = n => String(Math.max(0,n)).padStart(2,'0');
-  let target = 0, desfase = 0, timer = 0;
-  function tick(){
-    const resta = Math.max(0, Math.floor((target - (Date.now() + desfase)) / 1000));
-    const d = Math.floor(resta/86400), h = Math.floor(resta%86400/3600), m = Math.floor(resta%3600/60), s = resta%60;
-    els.d.textContent=pad(d); els.h.textContent=pad(h); els.m.textContent=pad(m); els.s.textContent=pad(s);
-    if (!resta){ clearInterval(timer); fecha.textContent = 'Muy pronto'; }
-  }
-  fetch(API + '/api/config', {headers:{Accept:'application/json'}})
-    .then(r => r.ok ? r.json() : Promise.reject())
-    .then(c => {
-      if (!c.drop){ fecha.textContent = 'Fecha por anunciar'; return; }
-      target = Date.parse(c.drop);
-      desfase = c.ahora ? Date.parse(c.ahora) - Date.now() : 0;
-      const cdmx = (idioma, opciones) => new Intl.DateTimeFormat(idioma, {...opciones, timeZone:'America/Mexico_City'}).format(new Date(target));
-      fecha.textContent = cdmx('es-MX', {weekday:'long', day:'numeric', month:'long'}).replace(',', '') + ' · '
-        + cdmx('en-US', {hour:'numeric', minute:'2-digit'}).replace(/\s/g, ' ') + ' · hora CDMX';
-      box.hidden = false; tick(); timer = setInterval(tick, 1000);
-    })
-    .catch(() => { fecha.textContent = 'Fecha por anunciar'; });
-})();
-
+</script>
+<script src="drop.js"></script>
+<script>
 /* =================== WAITLIST =================== */
 (function(){
   const form = document.getElementById('form'), input = document.getElementById('email'), trampa = document.getElementById('sitio'),

@@ -73,7 +73,11 @@ export function fechaDrop() {
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 }
 
-export const merchAbierta = () => process.env.MERCH_ESTADO === 'abierta';
+// El interruptor se puede preparar de antemano sin dejar accesos directos antes del drop.
+export const merchAbierta = () => {
+  const drop = fechaDrop();
+  return process.env.MERCH_ESTADO === 'abierta' && !!drop && Date.now() >= Date.parse(drop);
+};
 
 /** La tienda solo responde si está abierta al público o si quien pide tiene la vista previa. */
 export function exigirTienda(request) {

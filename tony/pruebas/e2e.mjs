@@ -643,11 +643,14 @@ try {
     Object.assign(process.env, guardado);
     ok('requisitos: público exige clave live + PAGOS_REALES, webhook, PEDIDOS_CLAVE y correo sin restricción; la prueba privada solo PEDIDOS_CLAVE');
 
-    const srvPub = await arrancar(P_PUB, { MERCH_ESTADO: 'abierta', STRIPE_SECRET_KEY: 'sk_test_local' });
-    const srvPubReal = await arrancar(P_PUB_REAL, { MERCH_ESTADO: 'abierta', STRIPE_SECRET_KEY: 'sk_live_simulada', PAGOS_REALES: '1', CORREO_SOLO_A: '' });
+    const srvPub = await arrancar(P_PUB, { MERCH_ESTADO: 'abierta', DROP_AT: '2020-01-01T00:00:00Z', STRIPE_SECRET_KEY: 'sk_test_local' });
+    const srvPubReal = await arrancar(P_PUB_REAL, { MERCH_ESTADO: 'abierta', DROP_AT: '2020-01-01T00:00:00Z', STRIPE_SECRET_KEY: 'sk_live_simulada', PAGOS_REALES: '1', CORREO_SOLO_A: '' });
     try {
       const PUB = `http://localhost:${P_PUB}`, PUB_REAL = `http://localhost:${P_PUB_REAL}`;
       await cobertura(['MX']); await db.query(`update variantes set stock = 2 where id = 'playera-tazos-m'`);
+      assert.equal((await jsonDe(await pedir('/api/config', {base: PUB}))).d.venta, false);
+      assert.equal((await jsonDe(await pedir('/api/config', {base: PUB_REAL}))).d.venta, true);
+      ok('la landing solo ofrece el enlace de compra al habilitar el pago real y el correo');
       const cat = (await jsonDe(await pedir('/api/tienda/catalogo', { base: PUB }))).d;
       assert.equal(cat.compra_disponible, false); assert.equal(cat.vista_previa, false); assert.equal('faltan' in cat, false);
       const antes = (await db.query('select count(*)::int n from pedidos')).rows[0].n;
