@@ -25,6 +25,8 @@
     box-shadow:0 0 18px rgba(227,20,27,.25)}
   .prod img{width:100%;aspect-ratio:1/1;object-fit:contain;filter:drop-shadow(0 0 10px rgba(255,30,30,.6))}
   .prod h2{font-family:"Bungee",sans-serif;font-weight:400;font-size:clamp(18px,1.5vw,24px);margin-top:10px;text-transform:uppercase}
+  .desglose{margin:4px 0 0;font-size:14px;line-height:1.45;color:var(--cream);font-weight:400}
+  .desglose strong{display:block;font-size:16px}
   .precio{font-weight:700;font-size:20px;letter-spacing:.06em;margin-top:4px;color:var(--cream)}
   fieldset{border:0;margin-top:14px;width:100%}
   legend{font-weight:700;font-size:13px;letter-spacing:.2em;text-transform:uppercase;margin:0 auto 8px}
@@ -176,7 +178,7 @@
         <div class="campo"><label for="c-ciudad">Ciudad</label><input id="c-ciudad" name="ciudad" autocomplete="address-level2" required maxlength="120"><span class="err" id="e-ciudad"></span></div>
         <div class="campo"><label for="c-estado">Estado</label><input id="c-estado" name="estado" autocomplete="address-level1" required maxlength="120"><span class="err" id="e-estado"></span></div>
       </div>
-      <div class="campo"><label for="c-pais">País</label><select id="c-pais" name="pais" autocomplete="country" required><option value="">Elige un país</option></select><span class="err" id="e-pais"></span></div>
+      <div class="campo"><label for="c-pais">País</label><select id="c-pais" name="pais" autocomplete="country" required><option value="MX">México</option></select><span class="err" id="e-pais"></span></div>
       <div class="campo"><label for="c-referencias">Referencias (opcional)</label><input id="c-referencias" name="referencias" maxlength="200"><span class="err" id="e-referencias"></span></div>
       <p class="aviso-real" id="avisoReal" hidden></p>
       <button class="btn full" id="pagar" type="submit">Continuar al pago</button>
@@ -192,8 +194,8 @@ const CLAVE = 'tony_carrito';
 const MAX = 10; // piezas por talla (igual que el servidor)
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let moneda = 'usd';
-const dinero = c => c == null ? '—' : new Intl.NumberFormat('es-MX', {style:'currency', currency: moneda.toUpperCase(), currencyDisplay:'code'}).format(c/100);
+let moneda = 'mxn';
+const dinero = c => c == null ? '—' : moneda === 'mxn' ? '$' + (c/100).toLocaleString('es-MX') + ' MXN' : new Intl.NumberFormat('es-MX', {style:'currency', currency: moneda.toUpperCase(), currencyDisplay:'code'}).format(c/100);
 const MOTIVOS = { agotado:'Agotado', stock_insuficiente:'No hay suficientes piezas', stock_sin_confirmar:'Existencias sin confirmar',
   sin_precio:'Sin precio', no_disponible:'Ya no está disponible' };
 
@@ -220,8 +222,10 @@ const accesoReal = () => catalogo?.acceso_anticipado === true && catalogo?.demos
 /* ---------- avisos ---------- */
 function avisos() {
   const a = catalogo.vista_previa ? ['<p class="aviso rojo">Vista previa privada · la tienda está cerrada al público</p>'] : [];
-  if (accesoReal()) a.unshift('<p class="aviso rojo">Acceso anticipado · Compra real en USD</p>');
-  if (!catalogo.compra_disponible) a.push(`<p class="aviso rojo">Compras no disponibles${catalogo.faltan ? ' · falta: ' + esc(catalogo.faltan.join(', ')) : ' por ahora'}</p>`);
+  if (accesoReal()) a.unshift('<p class="aviso rojo">Acceso anticipado · Compra real en MXN</p>');
+  a.push('<p class="aviso">Compra, tarjeta, facturación y envío solo en México</p>');
+  if (catalogo.solo_mexico) a.push('<p class="aviso rojo">Para pagar debes conectarte desde México.</p>');
+  else if (!catalogo.compra_disponible) a.push(`<p class="aviso rojo">Compras no disponibles${catalogo.faltan ? ' · falta: ' + esc(catalogo.faltan.join(', ')) : ' por ahora'}</p>`);
   if (catalogo.modo === 'prueba') a.push('<p class="aviso">Modo prueba · ningún pago es real</p>');
   if (!catalogo.demostracion && catalogo.productos.some(p => p.variantes.some(v => v.sin_confirmar))) a.push('<p class="aviso">Existencias sin confirmar · solo para probar el flujo</p>');
   if (!catalogo.pago_disponible) a.push(`<p class="aviso">Pagos no configurados (${esc(catalogo.pago_motivo)}) · el pedido se registra sin cobro</p>`);
@@ -229,20 +233,8 @@ function avisos() {
   $('avisos').innerHTML = a.join('');
 }
 
-/* ---------- países: solo los de la cobertura; sin cobertura (prueba) se listan todos, sin preseleccionar ---------- */
 function paises() {
-  const nombres = new Intl.DisplayNames(['es'], { type: 'region', fallback: 'none' });
-  const NO_PAISES = new Set(['EU', 'EZ', 'UN', 'XA', 'XB', 'ZZ', 'QO', 'AC', 'CP', 'DG', 'EA', 'IC', 'TA', 'XK']);
-  let codigos = catalogo.paises_envio;
-  if (!codigos) {
-    codigos = [];
-    for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
-      const c = String.fromCharCode(a, b);
-      if (!NO_PAISES.has(c) && nombres.of(c)) codigos.push(c);
-    }
-  }
-  const opciones = codigos.map(c => [c, nombres.of(c) || c]).sort((x, y) => x[1].localeCompare(y[1], 'es'));
-  $('c-pais').innerHTML = '<option value="">Elige un país</option>' + opciones.map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
+  $('c-pais').innerHTML = '<option value="MX" selected>México</option>';
 }
 
 /* ---------- catálogo ---------- */
@@ -259,6 +251,9 @@ function pintarCatalogo() {
       </div>
       <h2>${esc(p.nombre)}</h2>
       <p class="precio">${precios.length === 1 ? dinero(precios[0]) : 'Desde ' + dinero(Math.min(...precios))}</p>
+      <p class="desglose">+ ${dinero(catalogo.envio_centavos)} envío obligatorio por pedido
+        <strong aria-live="polite">Total por 1 · ${dinero(precios[0] + catalogo.envio_centavos)}</strong>
+      </p>
       ${agotado ? `<p class="agotado-txt" id="${idTxt}">Agotada en todas las tallas</p>` : ''}
       <fieldset ${dis}><legend>Talla</legend><div class="tallas">
         ${p.variantes.map((v, i) => `<label><input type="radio" name="t-${esc(p.id)}" value="${esc(v.id)}" ${v.disponible ? '' : 'disabled'} ${i === 0 && v.disponible ? '' : ''}
@@ -280,15 +275,19 @@ function pintarCatalogo() {
     const out = card.querySelector('output'), nota = card.querySelector('.nota');
     const agotado = card.dataset.agotado === '1';
     const elegida = () => p.variantes.find(v => v.id === card.querySelector('input:checked')?.value);
+    const mostrarTotal = () => {
+      const n = Number(out.textContent), unitario = (elegida() || p.variantes[0]).precio_centavos;
+      card.querySelector('.desglose strong').textContent = 'Total por ' + n + ' · ' + dinero(unitario * n + catalogo.envio_centavos);
+    };
     const maxDe = v => v ? v.max : 10;
     card.querySelectorAll('.qty button').forEach(b => b.addEventListener('click', () => {
       if (agotado) return;
       const n = Math.min(maxDe(elegida()), Math.max(1, Number(out.value || out.textContent) + Number(b.dataset.d)));
-      out.textContent = n;
+      out.textContent = n; mostrarTotal();
     }));
     card.querySelectorAll('input[type=radio]').forEach(r => r.addEventListener('change', () => {
       nota.textContent = ''; nota.className = 'nota';
-      out.textContent = Math.min(Number(out.textContent), maxDe(elegida()));
+      out.textContent = Math.min(Number(out.textContent), maxDe(elegida())); mostrarTotal();
     }));
     card.querySelector('.agregar')?.addEventListener('click', () => {
       if (agotado) { nota.textContent = 'Agotada en todas las tallas'; nota.className = 'nota mal'; return; }
@@ -400,15 +399,11 @@ function pintarCarrito() {
       ? 'Quita las tallas agotadas para pagar lo demás.'
       : 'Quita o ajusta los artículos marcados para continuar.';
   $('notaPago').className = problemas ? 'nota mal' : 'nota';
-  // Acceso anticipado: dejar claro antes del botón que es un pedido real con envío y cobro en Stripe.
   const real = $('avisoReal');
-  if (accesoReal()) {
-    real.hidden = false;
-    real.textContent = `Compra real. En Stripe confirmarás el pago de ${dinero(c.total_centavos)}`
-      + `, que incluye ${dinero(c.envio_centavos)} de envío. Enviaremos el pedido a tu dirección.`;
-  } else {
-    real.hidden = true; real.textContent = '';
-  }
+  real.hidden = false;
+  real.textContent = (accesoReal() ? 'Compra real. ' : '') + 'Productos ' + dinero(c.subtotal_centavos)
+    + ' + envío obligatorio ' + dinero(c.envio_centavos) + ' = total ' + dinero(c.total_centavos)
+    + '. Solo México. Usa una tarjeta emitida en México con facturación en México. Vuelve a esta pestaña al terminar en Stripe.';
   const avisosPago = [c.aviso_envio && 'plazoEnvio', !real.hidden && 'avisoReal'].filter(Boolean);
   if (avisosPago.length) $('pagar').setAttribute('aria-describedby', avisosPago.join(' '));
   else $('pagar').removeAttribute('aria-describedby');
@@ -436,7 +431,8 @@ $('checkout').addEventListener('submit', async e => {
     if (r.status === 201) {
       carrito = []; guardar();
       // El token se queda en esta pestaña: Stripe nos regresa solo con el folio (nunca con el token en su URL).
-      try { sessionStorage.setItem('tony-pedido:' + d.folio, d.token); } catch {}
+      try { sessionStorage.setItem('tony-pedido:' + d.folio, d.token); }
+      catch { nota.textContent = 'Activa el almacenamiento de esta pestaña antes de iniciar el pago.'; return; }
       if (d.pagar_url) { nota.textContent = 'Te llevamos a Stripe…'; location.href = d.pagar_url; return; }
       location.href = `/mi-pedido?f=${encodeURIComponent(d.folio)}&sinpago=1`; return;
     }
@@ -470,9 +466,9 @@ document.querySelectorAll('.drawer a').forEach(a => a.addEventListener('click', 
     $('pagar').textContent = 'Probar en Stripe sin cobro';
     const demo = document.createElement('p');
     demo.className = 'aviso-real';
-    demo.textContent = 'En Stripe usa solo la Visa de prueba 4242 4242 4242 4242, una fecha futura y tres dígitos de seguridad ficticios.';
+    demo.textContent = 'En Stripe usa solo la Visa de prueba 4000 0048 4000 8001, una fecha futura y tres dígitos de seguridad ficticios.';
     $('pagar').before(demo);
-    $('pieCompra').textContent = 'Simulación sin cargo ni envío. Usa solo datos ficticios y tarjetas de prueba de Stripe. La confirmación va al buzón interno de la tienda.';
+    $('pieCompra').textContent = 'Simulación sin cargo ni envío. Usa solo datos ficticios y tarjetas de prueba de Stripe. La confirmación de prueba se muestra aquí, sin enviar correos.';
     const ejemplo = { nombre: 'Cliente de prueba', email: 'hola@tonyaguirre.com.mx', telefono: '+1 310 555 0100',
       calle: '100 Calle Ejemplo', colonia: 'Centro', cp: '06000', ciudad: 'Cuauhtémoc', estado: 'Ciudad de México', pais: 'MX' };
     for (const [campo, valor] of Object.entries(ejemplo)) $('c-' + campo).value = valor;

@@ -6,7 +6,7 @@ import { procesarCorreo, puedeEnviarA } from './correo.js';
 import { correoPedidoPagado } from './plantillas.js';
 
 /*
- * Webhook de Stripe. ÚNICA vía para dar un pedido por pagado (la página de regreso solo consulta).
+ * Webhook de Stripe. Confirma sesiones antiguas. En MXN solo el servidor valida y captura al regreso.
  * - Firma verificada con STRIPE_WEBHOOK_SECRET sobre el cuerpo crudo (tolerancia 5 min).
  * - Idempotente: el id del evento se registra en la misma transacción que el cambio de estado.
  * - Pago: exige payment_status = paid y que sesión, livemode, importe y moneda cuadren con el pedido;

@@ -35,7 +35,7 @@ const enmascararCorreo = e => {
  */
 export function vistaComprador({ pedido: p, lineas }) {
   const pagado = p.estado === 'pagado' && !p.requiere_revision;
-  const abierto = p.estado === 'pendiente_pago' && new Date(p.reserva_expira) > new Date();
+  const abierto = p.moneda === 'mxn' && p.estado === 'pendiente_pago' && new Date(p.reserva_expira) > new Date();
   const etapa = ETAPAS_ENVIO.includes(p.envio_estado) ? p.envio_estado : 'pendiente';
   const registro = [
     ['preparando', 'En preparación', p.envio_preparando_en],

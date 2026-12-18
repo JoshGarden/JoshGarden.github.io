@@ -64,7 +64,7 @@ create table if not exists pedidos (
   subtotal_centavos   int not null,
   envio_centavos      int not null,
   total_centavos      int not null,
-  moneda              text not null default 'usd',
+  moneda              text not null default 'mxn',
   reserva_expira      timestamptz not null,
   pasarela            text,
   pasarela_sesion     text unique,

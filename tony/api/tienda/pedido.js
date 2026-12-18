@@ -1,3 +1,5 @@
+import { enMexico, MENSAJE_MX } from '../_lib/tarifa.js';
+import { cookieCompra } from '../_lib/compra-mx.js';
 import { ErrorHttp, json, leerJson, manejar, origenPermitido, ipDe, baseDe } from '../_lib/http.js';
 import { esPreview, exigirTienda, ipHash, limitar, redactar } from '../_lib/seguridad.js';
 import { crearPedido, esPublico, faltantesCompra, liberarPedido, validarCliente } from '../_lib/tienda.js';
@@ -11,6 +13,7 @@ import { q } from '../_lib/db.js';
 export const POST = manejar(async request => {
   const invitacion = exigirTienda(request);
   if (!origenPermitido(request)) throw new ErrorHttp(403, 'origen', 'Origen no permitido');
+  if (!enMexico(request)) throw new ErrorHttp(403, 'solo_mexico', MENSAJE_MX);
   if (!(await limitar(`ped:${ipHash(ipDe(request))}`, 10, 3600))) throw new ErrorHttp(429, 'demasiados', 'Demasiados pedidos en poco tiempo. Espera un rato.');
   const datos = await leerJson(request, 8192) || {};
   const preview = !invitacion && esPreview(request);
@@ -31,10 +34,8 @@ export const POST = manejar(async request => {
     // No conservar datos personales que alguien haya escrito en la demo.
     cliente.email = process.env.STRIPE_TEST_EMAIL?.trim() || 'hola@tonyaguirre.com.mx';
     cliente.nombre = 'Cliente de prueba';
-    cliente.telefono = '+1 310 555 0100';
-    cliente.direccion = pais === 'MX'
-      ? { pais, calle: '100 Calle Ejemplo', colonia: 'Centro', ciudad: 'Cuauhtémoc', estado: 'Ciudad de México', cp: '06000' }
-      : { pais, calle: '100 Example St', colonia: '', ciudad: 'Los Angeles', estado: 'CA', cp: '90012' };
+    cliente.telefono = '+52 55 5555 0100';
+    cliente.direccion = { pais, calle: '100 Calle Ejemplo', colonia: 'Centro', ciudad: 'Cuauhtémoc', estado: 'Ciudad de México', cp: '06000' };
   }
   const { pedido, lineas, token } = await crearPedido({ entrada: datos.lineas, cliente, modo: p.modo });
 
@@ -46,7 +47,7 @@ export const POST = manejar(async request => {
     const sesion = await crearSesionCheckout({ pedido, lineas, base: baseDe(request), anticipado: invitacion === 'real' });
     await q(`update pedidos set pasarela = 'stripe', pasarela_sesion = $2, pasarela_url = $3, actualizado = now() where id = $1`,
       [pedido.id, sesion.id, sesion.url]);
-    return json({ ok: true, folio: pedido.folio, token, pagar_url: sesion.url }, 201);
+    return json({ ok: true, folio: pedido.folio, token, pagar_url: sesion.url }, 201, { 'set-cookie': cookieCompra(pedido) });
   } catch (e) {
     console.error('[stripe]', pedido.folio, redactar(e.message));
     await liberarPedido(pedido.id, 'cancelado');

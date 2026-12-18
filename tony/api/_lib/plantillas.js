@@ -12,7 +12,8 @@ import { avisoEnvio } from './plazo.js';
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export const dinero = (centavos, moneda = 'usd') =>
+export const dinero = (centavos, moneda = 'mxn') =>
+  moneda.toLowerCase() === 'mxn' ? '$' + (centavos / 100).toLocaleString('es-MX') + ' MXN' :
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: moneda.toUpperCase(), currencyDisplay: 'code' })
     .format(centavos / 100).replace(/ /g, ' ');
 
@@ -203,7 +204,7 @@ ${prueba}
     <p style="margin:0 0 4px;font-family:${TITULAR};font-size:13px;line-height:16px;font-weight:600;letter-spacing:.28em;text-transform:uppercase;color:${C.crema}">Tu pedido</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${filas}
       ${suma('Subtotal', m(pedido.subtotal_centavos))}
-      ${suma('Envío', m(pedido.envio_centavos))}
+      ${suma(pedido.moneda === 'mxn' ? 'Envío obligatorio' : 'Envío', m(pedido.envio_centavos))}
       ${suma('Total', m(pedido.total_centavos), true)}
     </table>
     <p style="margin:16px 0 0;padding-top:12px;border-top:1px solid ${C.borde};font-family:${TEXTO};font-size:15px;line-height:22px;color:${C.crema}"><strong style="color:${C.blanco}">¿Cuándo se envía?</strong><br>${esc(plazo)}</p>
@@ -231,7 +232,7 @@ ${prueba}
     ...(pedido.modo === 'prueba' ? ['MODO PRUEBA: no se realizó ningún cobro real.', ''] : []),
     `Gracias, ${pedido.nombre}. Stripe confirmó tu pago${pagado ? ` el ${pagado} (hora CDMX)` : ''}.`, '',
     ...lineas.map(l => `- ${l.producto_nombre} · Talla ${l.talla} · ${l.cantidad} × ${m(l.precio_unitario_centavos)} = ${m(l.importe_centavos)}`),
-    '', `Subtotal: ${m(pedido.subtotal_centavos)}`, `Envío: ${m(pedido.envio_centavos)}`, `Total: ${m(pedido.total_centavos)}`, '',
+    '', `Subtotal: ${m(pedido.subtotal_centavos)}`, `Envío${pedido.moneda === 'mxn' ? ' obligatorio' : ''}: ${m(pedido.envio_centavos)}`, `Total: ${m(pedido.total_centavos)}`, '',
     '¿Cuándo se envía?', plazo, '',
     'Envío a:', pedido.nombre, ...destino, '',
     `Ver estado de mi pedido: ${enlace}`,

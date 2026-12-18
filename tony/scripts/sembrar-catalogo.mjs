@@ -1,8 +1,5 @@
-// Siembra el catálogo inicial. Idempotente: no pisa precios ni existencias ya editados.
-// Valores autorizados por Israel el 8 dic 2026 como iniciales editables:
-//   US$35 por playera, US$8 de envío por pedido, tallas S/M/L/XL.
-// Existencias: SIN CONFIRMAR (stock null) → solo se pueden probar en modo prueba, nunca vender en real.
-// Uso: DATABASE_URL=… node scripts/sembrar-catalogo.mjs
+// Solo para bases nuevas. No reiniciar inventario ni sobrescribir pedidos.
+import { TARIFA, PRECIO } from '../api/_lib/tarifa.js';
 import pg from 'pg';
 
 const PRODUCTOS = [
@@ -11,21 +8,15 @@ const PRODUCTOS = [
   { id: 'playera-tazos', nombre: 'Playera Tazos', imagen: 'assets/playera-tazos.webp', orden: 3 },
 ];
 const TALLAS = ['S', 'M', 'L', 'XL'];
-const PRECIO = 3500;
+
 
 const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await c.connect();
 try {
   await c.query('begin');
   await c.query(
-    `insert into ajustes (clave, valor) values ('tienda', $1) on conflict (clave) do nothing`,
-    [{ moneda: 'usd', envio_centavos: 800, envio_descripcion: 'Envío por pedido', paises_envio: null }],
-  );
-  // Cobertura de envío SIN CONFIRMAR: null bloquea el checkout real. Se llena con códigos ISO (p. ej. ["MX"])
-  // cuando Israel confirme a qué países se envía. No se pisa un valor ya definido.
-  await c.query(
-    `update ajustes set valor = valor || '{"paises_envio": null}'::jsonb, actualizado = now()
-      where clave = 'tienda' and not (valor ? 'paises_envio')`,
+    `insert into ajustes (clave, valor) select 'tienda_mx_v1', $1 where not exists(select 1 from ajustes where clave = 'tienda') on conflict (clave) do nothing`,
+    [TARIFA],
   );
   for (const p of PRODUCTOS) {
     await c.query(

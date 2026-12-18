@@ -1,3 +1,4 @@
+import { activarTarifa, validarTarifa, TARIFA, PRECIO } from './tarifa.js';
 import { q, tx } from './db.js';
 import { ErrorHttp } from './http.js';
 import crypto from 'node:crypto';
@@ -9,31 +10,23 @@ export const MAX_POR_LINEA = 10;
 export const MAX_LINEAS = 20;
 export const MINUTOS_RESERVA = 31; // Stripe exige que la sesión dure al menos 30 min.
 
-export async function ajustesTienda(cliente = { query: q }) {
-  const r = await cliente.query(`select valor from ajustes where clave = 'tienda'`);
-  const v = r.rows[0]?.valor;
-  if (!v || !v.moneda || !Number.isInteger(v.envio_centavos)) {
-    throw new ErrorHttp(503, 'tienda_sin_configurar', 'La tienda aún no tiene moneda y envío configurados');
-  }
-  // paises_envio: códigos ISO 3166-1 alfa-2. null/vacío = cobertura SIN DEFINIR (bloquea el checkout real).
-  const paises = Array.isArray(v.paises_envio)
-    ? [...new Set(v.paises_envio.map(x => String(x).trim().toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)))]
-    : [];
-  return {
-    moneda: String(v.moneda).toLowerCase(), envio_centavos: v.envio_centavos,
-    envio_descripcion: v.envio_descripcion || 'Envío por pedido', paises_envio: paises.length ? paises : null,
-  };
+export async function ajustesTienda(cliente) {
+  const r = await (cliente || { query: q }).query("select valor from ajustes where clave='tienda_mx_v1'");
+  if (r.rowCount) return validarTarifa(r.rows[0].valor);
+  if (process.env.VERCEL_ENV === 'preview') return { ...TARIFA };
+  if (process.env.VERCEL_ENV !== 'production') return validarTarifa(null);
+  return validarTarifa(await (cliente ? activarTarifa(cliente) : tx(activarTarifa)));
 }
 
-/** Exige cobertura definida en modo real y que el país de la dirección esté dentro de ella. */
-export function revisarCobertura(ajustes, pais, modo) {
-  if (!ajustes.paises_envio) {
-    if (modo === 'real') throw new ErrorHttp(503, 'cobertura_sin_definir', 'Todavía no definimos a qué países enviamos');
-    return; // modo prueba: se permite para probar el flujo, con aviso en la tienda.
-  }
-  if (!ajustes.paises_envio.includes(pais)) {
-    throw new ErrorHttp(422, 'datos_invalidos', 'Por ahora no enviamos a ese país', { errores: { pais: 'Por ahora no enviamos a ese país' } });
-  }
+function preciosActuales(rows) {
+  // Preview verifica la nueva tarifa sin modificar los precios de producción.
+  if (process.env.VERCEL_ENV !== 'preview') return rows;
+  return rows.map(v => v.precio_centavos === 3500 ? { ...v, precio_centavos: PRECIO } : v);
+}
+
+export function revisarCobertura(ajustes, pais) {
+  validarTarifa(ajustes);
+  if (pais !== 'MX') throw new ErrorHttp(422, 'datos_invalidos', 'Solo enviamos a México', { errores: { pais: 'Solo enviamos a México' } });
 }
 
 /**
@@ -47,7 +40,7 @@ function disponibilidad(v, modo, cantidad = 1) {
   if (!v || !v.p_activo || !v.activo) return { ok: false, motivo: 'no_disponible' };
   // Modelo retirado del drop. También rige para cotizaciones, reservas y sandbox.
   if (retirado(v.pid)) return { ok: false, motivo: 'agotado', max: 0 };
-  if (!Number.isInteger(v.precio_centavos)) return { ok: false, motivo: 'sin_precio' };
+  if (v.precio_centavos !== PRECIO || !['playera-tony', 'playera-tazos'].includes(v.pid)) return { ok: false, motivo: 'sin_precio' };
   if (modo === 'prueba') return { ok: true, sinConfirmar: true, max: MAX_POR_LINEA };
   if (v.stock === null) return { ok: false, motivo: 'stock_sin_confirmar' };
   if (v.stock < cantidad) return { ok: false, motivo: v.stock === 0 ? 'agotado' : 'stock_insuficiente', max: v.stock };
@@ -64,7 +57,7 @@ export async function catalogo(modo) {
       order by p.orden, p.id, v.orden`,
   );
   const productos = new Map();
-  for (const v of r.rows) {
+  for (const v of preciosActuales(r.rows)) {
     if (!productos.has(v.pid)) productos.set(v.pid, { id: v.pid, nombre: v.nombre, imagen: v.imagen, descripcion: v.descripcion, variantes: [] });
     const d = disponibilidad(v, modo);
     productos.get(v.pid).variantes.push({
@@ -102,7 +95,7 @@ export async function cotizar(entrada, modo) {
   const lineasIn = normalizarLineas(entrada);
   const ajustes = await ajustesTienda();
   const r = await q(LECTURA_VARIANTES, [lineasIn.map(l => l.variante)]);
-  const porId = new Map(r.rows.map(v => [v.id, v]));
+  const porId = new Map(preciosActuales(r.rows).map(v => [v.id, v]));
   let subtotal = 0;
   const problemas = [];
   const lineas = lineasIn.map(({ variante, cantidad }) => {
@@ -182,7 +175,7 @@ export function validarCliente(c) {
   if (!telefono) errores.telefono = 'Escribe un teléfono para la paquetería';
   else if (!/^\+?[\d\s().-]+$/.test(telefono) || digitos.length < 8 || digitos.length > 15) errores.telefono = 'Teléfono inválido (8 a 15 dígitos, con lada)';
   direccion.pais = direccion.pais.toUpperCase();
-  if (!/^[A-Z]{2}$/.test(direccion.pais)) errores.pais = 'Elige un país';
+  if (direccion.pais !== 'MX') errores.pais = 'Solo enviamos a México';
   const requeridos = ['calle', 'ciudad', 'estado', 'cp', ...(direccion.pais === 'MX' ? ['colonia'] : [])];
   for (const k of requeridos) if (!direccion[k]) errores[k] = 'Requerido';
   if (direccion.calle && (direccion.calle.length < 4 || !/\d|\bs\/?n\b/i.test(direccion.calle))) errores.calle = 'Incluye el número (o «S/N»)';
@@ -217,7 +210,7 @@ export async function crearPedido({ entrada, cliente, modo }) {
     const ajustes = await ajustesTienda(c);
     revisarCobertura(ajustes, cliente.direccion.pais, modo);
     const r = await c.query(LECTURA_VARIANTES + ' for update of v', [lineasIn.map(l => l.variante)]);
-    const porId = new Map(r.rows.map(v => [v.id, v]));
+    const porId = new Map(preciosActuales(r.rows).map(v => [v.id, v]));
     const lineas = [];
     const problemas = [];
     for (const { variante, cantidad } of lineasIn) {
@@ -315,12 +308,14 @@ function diferenciasPago(p, { sesionId, livemode, total, moneda }) {
  * Cualquier discrepancia deja el pedido «en_revision»: NO es compra confirmada, no se envía correo
  * de pagado ni se surte; el inventario apartado se conserva hasta revisarlo.
  */
-export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moneda, livemode }) {
+export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moneda, livemode, capturaValidada = false }) {
   const r = await c.query('select * from pedidos where id = $1 for update', [pedidoId]);
   const p = r.rows[0];
   if (!p) return 'pedido_inexistente';
   if (p.estado === 'pagado') return 'ya_pagado';
   if (p.estado === 'en_revision') return 'ya_en_revision';
+  // Una sesión completada con autorización manual no acredita la captura.
+  if (p.moneda === 'mxn' && !capturaValidada) return 'esperando_captura_mx';
   const problemas = diferenciasPago(p, { sesionId, livemode, total, moneda });
   // Reserva ya liberada (vencida/cancelada) en modo real: hay que volver a tomar existencias.
   if (!problemas.length && p.estado !== 'pendiente_pago' && p.modo === 'real') {

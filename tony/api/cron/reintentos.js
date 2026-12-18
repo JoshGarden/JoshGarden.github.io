@@ -1,3 +1,4 @@
+import { conciliarMX } from '../_lib/compra-mx.js';
 import { json } from '../_lib/http.js';
 import { q } from '../_lib/db.js';
 import { igual } from '../_lib/seguridad.js';
@@ -30,14 +31,22 @@ export async function GET(request) {
   // Con sesión de Stripe NO se libera por reloj: pudo pagarse y faltar el webhook. Se consulta a Stripe;
   // solo una sesión «expired» y sin pago devuelve las piezas. Si Stripe no responde, el pedido sigue apartado.
   const conSesion = await q(
-    `select id, pasarela_sesion, modo, requiere_revision from pedidos
-      where estado = 'pendiente_pago' and pasarela_sesion is not null and reserva_expira < now() - interval '1 hour'
-      order by reserva_expira limit 25`,
+    `select id, pasarela_sesion, modo, moneda, requiere_revision from pedidos
+      where estado = 'pendiente_pago' and pasarela_sesion is not null and modo = $1 and
+      ((moneda = 'mxn' and reserva_expira < now() + interval '25 minutes') or
+       (moneda <> 'mxn' and reserva_expira < now() - interval '1 hour'))
+      order by reserva_expira limit 25`, [pasarela().modo],
   );
   const pz = pasarela();
   for (const p of conSesion.rows) {
     if (!pz.disponible || pz.modo !== p.modo) { contar(resumen.conciliacion, 'sin_consulta'); continue; }
     try {
+      if (p.moneda === 'mxn') {
+        const resultado = await conciliarMX(p.id);
+        contar(resumen.conciliacion, resultado);
+        if (resultado === 'cancelado' || resultado === 'liberado') resumen.liberados++;
+        continue;
+      }
       const s = await consultarSesion(p.pasarela_sesion);
       const ajeno = s.metadata?.pedido_id !== undefined && s.metadata.pedido_id !== p.id;
       if (s.id !== p.pasarela_sesion || ajeno) contar(resumen.conciliacion, 'respuesta_inesperada');

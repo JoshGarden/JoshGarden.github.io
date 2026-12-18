@@ -1,3 +1,4 @@
+import { enMexico } from '../_lib/tarifa.js';
 import { json, manejar } from '../_lib/http.js';
 import { esPreview, exigirTienda } from '../_lib/seguridad.js';
 import { catalogo, esPublico, faltantesCompra } from '../_lib/tienda.js';
@@ -13,7 +14,7 @@ export const GET = manejar(async request => {
   return json({
     acceso_anticipado: invitacion === 'real', demostracion: invitacion === 'prueba',
     ok: true, ...datos, vista_previa: preview,
-    compra_disponible: faltan.length === 0,
+    compra_disponible: faltan.length === 0 && enMexico(request), solo_mexico: !enMexico(request),
     // Los nombres de la configuración que falta solo se muestran en la vista previa privada.
     ...(preview ? { faltan } : {}),
     pago_disponible: p.disponible, pago_motivo: p.disponible ? null : p.motivo,

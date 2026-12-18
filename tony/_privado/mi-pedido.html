@@ -62,6 +62,11 @@ const folio = (h.get('f') || u.searchParams.get('f') || '').toUpperCase();
 const clave = 'tony-pedido:' + folio;
 let token = h.get('t') || '';
 try { if (token) sessionStorage.setItem(clave, token); else token = sessionStorage.getItem(clave) || ''; } catch {}
+let validacion = h.get('v') || '';
+try {
+  if (validacion) sessionStorage.setItem(clave + ':v', validacion);
+  else validacion = sessionStorage.getItem(clave + ':v') || '';
+} catch {}
 const regreso = u.searchParams.has('regreso'), cancelado = u.searchParams.has('cancelado'), sinpago = u.searchParams.has('sinpago');
 // Se queda solo el folio (no abre nada sin el token) para que recargar la página funcione en esta pestaña.
 if (location.hash && folio) { u.hash = ''; u.searchParams.set('f', folio); history.replaceState(null, '', u.pathname + u.search); }
@@ -72,8 +77,9 @@ const pais = c => { try { return new Intl.DisplayNames(['es'], { type: 'region' 
 const inicio = '<a class="btn" href="/">Volver al inicio</a>';
 
 function pintar(p) {
-  const dinero = c => new Intl.NumberFormat('es-MX', { style: 'currency', currency: p.moneda.toUpperCase(), currencyDisplay: 'code' }).format(c / 100);
+  const dinero = c => p.moneda === 'mxn' ? '$' + (c / 100).toLocaleString('es-MX') + ' MXN' : new Intl.NumberFormat('es-MX', { style: 'currency', currency: p.moneda.toUpperCase(), currencyDisplay: 'code' }).format(c / 100);
   let mensaje = p.pago.detalle;
+  if (p.moneda === 'mxn' && p.pago.estado === 'cancelado') mensaje = 'No se completó el cobro. Solo aceptamos compras, envíos, facturación y tarjetas de México. Tu banco podría mostrar una retención temporal.';
   if (p.pago.estado === 'pendiente_pago') {
     if (regreso) mensaje = 'Estamos esperando la confirmación de Stripe. Esta página se actualiza sola; no cierres ni vuelvas a pagar.';
     else if (cancelado && p.reserva_expira) mensaje = `Cancelaste el pago. Apartamos tus piezas hasta el ${fecha(p.reserva_expira)}.`;
@@ -106,7 +112,7 @@ function pintar(p) {
     <ul class="lineas">${p.lineas.map(l => `<li><img src="${esc(img(l.imagen))}" alt="">
       <div><strong>${esc(l.producto)}</strong><p class="det">Talla ${esc(l.talla)} · ${l.cantidad} × ${dinero(l.precio_centavos)}</p></div>
       <span>${dinero(l.importe_centavos)}</span></li>`).join('')}</ul>
-    <div class="tot"><span>Subtotal</span><span>${dinero(p.subtotal_centavos)}</span><span>Envío</span><span>${dinero(p.envio_centavos)}</span>
+    <div class="tot"><span>Subtotal</span><span>${dinero(p.subtotal_centavos)}</span><span>Envío${p.moneda === 'mxn' ? ' obligatorio' : ''}</span><span>${dinero(p.envio_centavos)}</span>
       <span class="t">Total</span><span class="t">${dinero(p.total_centavos)}</span></div>
     <h2>Envío a</h2>
     <p class="mensaje">${esc(d.nombre)}<br>${esc([d.ciudad, d.estado, pais(d.pais)].filter(Boolean).join(', '))}</p>
@@ -122,17 +128,19 @@ function sinEnlace(titulo, texto) {
 
 async function cargar() {
   try {
-    const r = await fetch('/api/pedido/estado', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ f: folio, t: token }), referrerPolicy: 'no-referrer', cache: 'no-store' });
+    const r = await fetch('/api/pedido/estado', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ f: folio, t: token, v: regreso ? validacion : undefined }), referrerPolicy: 'no-referrer', cache: 'no-store' });
     const d = await r.json().catch(() => ({}));
     if (r.status === 404) try { sessionStorage.removeItem(clave); } catch {}
+    if (r.status >= 500 && regreso && intentos++ < 4) { setTimeout(cargar, 3500); return; }
+    if (r.status >= 500 || r.status === 403) { sinEnlace('Pago sin confirmar', r.status === 403 ? d.mensaje : 'No vuelvas a pagar. Recarga esta página para consultar la confirmación.'); return; }
     if (!r.ok) { sinEnlace(r.status === 429 ? 'Espera un momento' : 'Pedido no encontrado', d.mensaje || 'Revisa que el enlace esté completo.'); return; }
     pintar(d.pedido);
   } catch { sinEnlace('Sin conexión', 'Revisa tu conexión y recarga la página.'); }
 }
 
 if (!folio) location.replace('/');
-else if (!token) sinEnlace(regreso ? 'Pago en proceso' : 'Abre el enlace de tu correo',
-  regreso ? 'Cuando Stripe confirme tu pago te enviaremos un correo con el enlace a tu pedido.' : 'Para ver tu pedido usa el botón «Ver estado de mi pedido» del correo de confirmación.');
+else if (!token) sinEnlace(regreso ? 'Pago sin confirmar' : 'Abre el enlace de tu correo',
+  regreso ? 'Termina la compra en la pestaña donde la iniciaste. Un enlace de Stripe por sí solo no confirma el pago.' : 'Para ver tu pedido usa el botón «Ver estado de mi pedido» del correo de confirmación.');
 else cargar();
 }
 </script>
