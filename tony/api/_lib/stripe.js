@@ -125,7 +125,8 @@ export async function consultarSesion(id, expandir = false) {
 
 export const capturar = (pi, p) => llamar('/v1/payment_intents/' + encodeURIComponent(pi) + '/capture', {
   idem: 'captura-mx-' + p.id,
-  cuerpo: { amount_to_capture: p.total_centavos, final_capture: true, metadata: { validacion_mx: 'aprobada' } },
+  // Es una sola captura por el importe exacto. Stripe reserva final_capture para capturas múltiples.
+  cuerpo: { amount_to_capture: p.total_centavos, metadata: { validacion_mx: 'aprobada' } },
 });
 export const cancelar = (pi, p) => llamar('/v1/payment_intents/' + encodeURIComponent(pi) + '/cancel', {
   idem: 'cancelar-mx-' + p.id, cuerpo: { cancellation_reason: 'abandoned' },

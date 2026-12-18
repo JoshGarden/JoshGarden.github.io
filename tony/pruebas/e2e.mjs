@@ -57,6 +57,7 @@ const srvStripe = http.createServer(async (req, res) => {
     const pi = Object.values(stripe.estados).find(e => e.payment_intent?.id === op[1]).payment_intent;
     stripe.operaciones.push(op[2]);
     if (op[2] === 'capture') {
+      assert.equal(f.has('final_capture'), false, 'una autorización de captura única no permite final_capture');
       assert.equal(f.get('amount_to_capture'), String(pi.amount));
       assert.equal(f.get('metadata[validacion_mx]'), 'aprobada');
       pi.status = 'succeeded'; pi.amount_received = pi.amount; pi.metadata.validacion_mx = 'aprobada'; pi.latest_charge.captured = true;
