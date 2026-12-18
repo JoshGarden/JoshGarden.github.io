@@ -85,6 +85,7 @@ function pintar(p) {
     <h2>Preparación y envío</h2>
     <span class="estado ${esc(e.estado)}">${esc({ pendiente: 'Sin registrar', preparando: 'En preparación', enviado: 'Enviado', entregado: 'Entregado' }[e.estado])}</span>
     <p class="mensaje">${esc(e.texto)}</p>
+    ${e.aviso_envio ? `<p class="mensaje">${esc(e.aviso_envio)}</p>` : ''}
     ${e.registro.length ? `<ul class="registro">${e.registro.map(r => `<li>${esc(r.texto)}<time datetime="${esc(r.fecha)}">${esc(fecha(r.fecha))}</time></li>`).join('')}</ul>` : ''}
     ${e.paqueteria ? `<p class="guia">Paquetería: <strong>${esc(e.paqueteria)}</strong>${e.guia ? ` · Guía: <strong>${esc(e.guia)}</strong>` : ''}</p>` : ''}
     ${e.rastreo_url ? `<a class="btn" href="${esc(e.rastreo_url)}" target="_blank" rel="noopener noreferrer">Rastrear envío</a>` : ''}

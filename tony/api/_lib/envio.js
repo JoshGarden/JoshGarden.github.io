@@ -1,6 +1,7 @@
 import { q, tx } from './db.js';
 import { ErrorHttp } from './http.js';
 import { ETAPAS_ENVIO, lineasDe } from './tienda.js';
+import { avisoEnvio } from './plazo.js';
 
 /*
  * Estado del pedido para el comprador y registro de preparación/envío por un administrador.
@@ -47,6 +48,7 @@ export function vistaComprador({ pedido: p, lineas }) {
     pago: { estado: p.estado, texto: PAGO[p.estado]?.texto || p.estado, detalle: PAGO[p.estado]?.detalle || '', pagado_en: p.pagado_en },
     envio: pagado ? {
       estado: etapa, texto: ENVIO[etapa], registro,
+      aviso_envio: etapa === 'pendiente' || etapa === 'preparando' ? avisoEnvio(p.modo) : null,
       paqueteria: etapa === 'enviado' || etapa === 'entregado' ? p.envio_paqueteria || null : null,
       guia: etapa === 'enviado' || etapa === 'entregado' ? p.envio_guia || null : null,
       rastreo_url: (etapa === 'enviado' || etapa === 'entregado') && /^https:\/\//.test(p.envio_rastreo_url || '') ? p.envio_rastreo_url : null,

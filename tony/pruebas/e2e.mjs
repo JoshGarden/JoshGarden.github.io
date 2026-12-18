@@ -318,6 +318,8 @@ try {
     ] } }));
     assert.equal(d.lineas.length, 3); assert.equal(d.lineas[0].cantidad, 2);
     assert.equal(d.subtotal_centavos, 14000); assert.equal(d.envio_centavos, 800); assert.equal(d.total_centavos, 14800);
+    assert.match(d.aviso_envio, /sale aproximadamente 3 semanas después de que confirmemos el pago/);
+    assert.match(d.aviso_envio, /tiempo de traslado depende de la paquetería/);
     ok('2 Tony S + 1 Tony M + 1 Tazos XL = USD 140 + USD 8 envío = USD 148 (líneas por producto+talla)');
     assert.equal((await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'playera-tony-m', cantidad: 11 }] } })).status, 400);
     for (const cantidad of [-1, 1.5, 0]) assert.equal((await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'playera-tony-m', cantidad }] } })).status, 400);
@@ -353,6 +355,7 @@ try {
     assert.equal(d.problemas.length, 4);
     assert.ok(d.problemas.every(l => l.motivo === 'agotado'));
     assert.equal(d.total_centavos, 0);
+    assert.equal(d.aviso_envio, null);
     const antes = stripe.sesiones.length;
     assert.equal((await crear(ranger)).r.status, 409);
     assert.equal(stripe.sesiones.length, antes);
@@ -373,6 +376,9 @@ try {
     assert.equal(s.get('line_items[0][quantity]'), '2'); assert.equal(s.get('line_items[0][price_data][currency]'), 'usd');
     assert.equal(s.get('line_items[0][price_data][product_data][metadata][variante_id]'), 'playera-tony-m');
     assert.equal(s.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '800');
+    assert.match(s.get('custom_text[submit][message]'), /^En una compra real, .*aproximadamente 3 semanas/);
+    assert.equal(s.get('shipping_options[0][shipping_rate_data][delivery_estimate]'), null);
+    ok('carrito y Stripe aclaran que las 3 semanas son para despachar y no para entregar');
     assert.equal(s.get('metadata[lineas]'), 'playera-tony-m:2,playera-tazos-xl:1');
     assert.match(stripe.sesiones.at(-1).idem, /^checkout-/);
     ok('pedido 201 → Stripe Checkout con precios del servidor, tallas y cantidades en metadata');
@@ -520,6 +526,10 @@ try {
     const m = { ...crudo, html: crudo.html.replace(/\u00a0/g, ' '), texto: crudo.texto.replace(/\u00a0/g, ' ') };
     assert.equal(m.para, cliente.email); assert.equal(m.idem, `pedidos-${p.id}`);
     assert.ok(m.asunto.startsWith('[Prueba sin cobro]') && m.html.includes('Simulación sin cobro ni envío.'));
+    const aviso = v.pedido.envio.aviso_envio;
+    assert.match(aviso, /aproximadamente 3 semanas/);
+    assert.ok(m.html.includes(aviso) && m.texto.includes(aviso));
+    ok('el aviso de preparación coincide en la confirmación HTML, el texto y el seguimiento');
     const e = enlaceDe(m.texto);
     assert.deepEqual([e.f, e.t], [pedido1.folio, tokenEsperado(p.id)]);
     assert.ok(m.html.includes(`href="https://tonyaguirre.com.mx/mi-pedido#f=${pedido1.folio}&amp;t=${e.t}"`));
@@ -591,10 +601,12 @@ try {
     assert.equal(r1.r.status, 200); assert.equal(r1.d.pedido.envio.estado, 'preparando');
     let v = await vistaDe(folio, token);
     assert.equal(v.envio.estado, 'preparando'); assert.deepEqual(v.envio.registro.map(x => x.clave), ['preparando']); assert.equal(v.envio.guia, null);
+    assert.match(v.envio.aviso_envio, /aproximadamente 3 semanas/);
     await post({ estado: 'enviado', paqueteria: 'DHL Express', guia: '1234 5678 90', rastreo_url: 'https://www.dhl.com/mx-es/home/rastreo.html?tracking-id=1234567890' });
     v = await vistaDe(folio, token);
     assert.deepEqual([v.envio.estado, v.envio.paqueteria, v.envio.guia], ['enviado', 'DHL Express', '1234 5678 90']); assert.match(v.envio.rastreo_url, /^https:\/\/www\.dhl\.com/);
     assert.deepEqual(v.envio.registro.map(x => x.clave), ['preparando', 'enviado']);
+    assert.equal(v.envio.aviso_envio, null);
     const correos = resend.llamadas.length;
     assert.equal((await post({ estado: 'preparando' })).status, 409);
     const rc = await jsonDe(await post({ estado: 'preparando', corregir: true }));
@@ -602,6 +614,8 @@ try {
     v = await vistaDe(folio, token); assert.deepEqual(v.envio.registro.map(x => x.clave), ['preparando']); assert.equal(v.envio.guia, null);
     await post({ estado: 'entregado', paqueteria: 'DHL Express', guia: '1234567890' });
     v = await vistaDe(folio, token); assert.deepEqual(v.envio.registro.map(x => x.clave), ['preparando', 'enviado', 'entregado']); assert.equal(v.envio.guia, '1234567890');
+    assert.equal(v.envio.aviso_envio, null);
+    ok('el aviso desaparece en cuanto la paquetería recibe el pedido');
     assert.equal(resend.llamadas.length, correos);
     const hist = (await db.query('select h.estado from pedido_envio_historial h join pedidos p on p.id = h.pedido_id where p.folio = $1 order by h.id', [folio])).rows.map(x => x.estado);
     assert.deepEqual(hist, ['preparando', 'enviado', 'preparando', 'entregado']);
@@ -743,11 +757,15 @@ try {
       assert.equal(real.r.status, 201); assert.equal(await stockDe('playera-tazos-m'), 0);
       assert.equal((await pedir('/api/tienda/pedido', { base: PUB_REAL, metodo: 'POST', cuerpo: { lineas: [{ variante: 'playera-tazos-m', cantidad: 1 }], cliente } })).status, 409);
       const pr = await pedidoDe(real.d.folio);
+      const plazoReal = stripe.sesiones.at(-1).f.get('custom_text[submit][message]');
+      assert.match(plazoReal, /^Tu pedido saldrá aproximadamente 3 semanas después de que confirmemos el pago/);
       const n0 = resend.llamadas.length;
       assert.equal((await webhook('checkout.session.completed', sesionPagada(pr), { livemode: true })).d.resultado, 'pagado');
       const m = resend.llamadas.at(-1); assert.equal(resend.llamadas.length, n0 + 1); assert.doesNotMatch(m.html, /Modo prueba/);
       assert.equal((await vistaDe(real.d.folio, enlaceDe(m.texto).t)).pago.estado, 'pagado');
       assert.equal(m.asunto, `Pago recibido · pedido ${real.d.folio}`);
+      assert.ok(m.html.includes(plazoReal) && m.texto.includes(plazoReal));
+      assert.equal((await vistaDe(real.d.folio, enlaceDe(m.texto).t)).envio.aviso_envio, plazoReal);
       const reales = (await jsonDe(await admin('/api/admin/envio'))).d.pedidos;
       assert.ok(reales.some(x => x.folio === real.d.folio) && reales.every(x => x.modo === 'real'));
       assert.ok(!JSON.stringify(reales).includes('@'));

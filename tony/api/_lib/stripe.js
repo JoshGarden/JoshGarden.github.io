@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { igual } from './seguridad.js';
+import { avisoEnvio } from './plazo.js';
 
 /*
  * Stripe Checkout por REST (sin SDK).
@@ -56,6 +57,7 @@ export async function crearSesionCheckout({ pedido, lineas, base, anticipado = f
   const cuerpo = {
     mode: 'payment',
     locale: 'es',
+    custom_text: { submit: { message: avisoEnvio(pedido.modo) } },
     customer_email: pedido.email,
     client_reference_id: pedido.id,
     allowed_payment_method_types: ['card'],

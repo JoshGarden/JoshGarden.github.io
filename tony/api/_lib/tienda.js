@@ -3,6 +3,7 @@ import { ErrorHttp } from './http.js';
 import crypto from 'node:crypto';
 import { aleatorio, sha256, merchAbierta, pedidosClaveLista, tokenPedido, tokenPedidoValido } from './seguridad.js';
 import { configCorreo, normalizarEmail } from './correo.js';
+import { avisoEnvio } from './plazo.js';
 
 export const MAX_POR_LINEA = 10;
 export const MAX_LINEAS = 20;
@@ -117,9 +118,11 @@ export async function cotizar(entrada, modo) {
       disponible: d.ok, max: d.ok ? d.max : (d.max ?? 0), sin_confirmar: Boolean(d.sinConfirmar), motivo: d.ok ? null : d.motivo,
     };
   });
-  const envio = lineas.some(l => l.disponible) ? ajustes.envio_centavos : 0;
+  const hayEnvio = lineas.some(l => l.disponible);
+  const envio = hayEnvio ? ajustes.envio_centavos : 0;
   return {
     modo, moneda: ajustes.moneda, envio_descripcion: ajustes.envio_descripcion,
+    aviso_envio: hayEnvio ? avisoEnvio(modo) : null,
     lineas, subtotal_centavos: subtotal, envio_centavos: envio, total_centavos: subtotal + envio, problemas,
   };
 }

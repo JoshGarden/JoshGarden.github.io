@@ -1,5 +1,6 @@
 import { fechaDrop } from './seguridad.js';
 import { enlacePedido } from './tienda.js';
+import { avisoEnvio } from './plazo.js';
 
 /*
  * Plantillas de correo. HTML pensado para Gmail, Outlook (escritorio y web) y Apple Mail:
@@ -174,6 +175,7 @@ export function correoPedidoPagado(pedido, lineas) {
   const enlace = enlacePedido(pedido);
   const m = c => dinero(c, pedido.moneda);
   const simulado = pedido.modo === 'prueba';
+  const plazo = avisoEnvio(pedido.modo);
   const asunto = `${simulado ? '[Prueba sin cobro] ' : ''}Pago recibido · pedido ${pedido.folio}`;
   const d = pedido.direccion || {};
   const destino = [d.calle, d.colonia, [d.cp, d.ciudad].filter(Boolean).join(' '), d.estado, nombrePais(d.pais)].filter(Boolean);
@@ -204,6 +206,7 @@ ${prueba}
       ${suma('Envío', m(pedido.envio_centavos))}
       ${suma('Total', m(pedido.total_centavos), true)}
     </table>
+    <p style="margin:16px 0 0;padding-top:12px;border-top:1px solid ${C.borde};font-family:${TEXTO};font-size:15px;line-height:22px;color:${C.crema}"><strong style="color:${C.blanco}">¿Cuándo se envía?</strong><br>${esc(plazo)}</p>
   </td></tr></table>
 </td></tr>
 <tr><td class="pad" style="padding:0 40px 26px;font-family:${TEXTO};font-size:15px;line-height:22px;color:${C.crema}">
@@ -229,6 +232,7 @@ ${prueba}
     `Gracias, ${pedido.nombre}. Stripe confirmó tu pago${pagado ? ` el ${pagado} (hora CDMX)` : ''}.`, '',
     ...lineas.map(l => `- ${l.producto_nombre} · Talla ${l.talla} · ${l.cantidad} × ${m(l.precio_unitario_centavos)} = ${m(l.importe_centavos)}`),
     '', `Subtotal: ${m(pedido.subtotal_centavos)}`, `Envío: ${m(pedido.envio_centavos)}`, `Total: ${m(pedido.total_centavos)}`, '',
+    '¿Cuándo se envía?', plazo, '',
     'Envío a:', pedido.nombre, ...destino, '',
     `Ver estado de mi pedido: ${enlace}`,
     'Ahí ves el estado de tu pago y, cuando los registremos, la preparación y la guía de envío. El enlace es personal: no lo compartas.',

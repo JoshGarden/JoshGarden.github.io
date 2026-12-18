@@ -90,6 +90,8 @@
   .vacio{margin-top:24px;color:var(--cream)}
   .totales{margin-top:18px;display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:16px}
   .totales .t{font-weight:700;font-size:20px;padding-top:6px;border-top:1px solid #5a1010}
+  .plazo-envio{margin:14px 0 0;padding:10px 14px;border-left:3px solid var(--red);background:#220606;color:var(--cream);font-size:16px;line-height:1.4}
+  .plazo-envio strong{display:block;color:#fff;margin-bottom:2px}
   .checkout[hidden]{display:none}
   .checkout{margin-top:22px;display:grid;gap:12px}
   .checkout h3{font-family:"Bungee",sans-serif;font-weight:400;font-size:18px;text-transform:uppercase;margin-top:6px}
@@ -370,7 +372,8 @@ function pintarCarrito() {
     </li>`; }).join('')}</ul>
     <div class="totales"><span>Subtotal</span><span>${dinero(c.subtotal_centavos)}</span>
       <span>${esc(c.envio_descripcion)}</span><span>${dinero(c.envio_centavos)}</span>
-      <span class="t">Total</span><span class="t">${dinero(c.total_centavos)}</span></div>`;
+      <span class="t">Total</span><span class="t">${dinero(c.total_centavos)}</span></div>
+    ${c.aviso_envio ? `<p class="plazo-envio" id="plazoEnvio"><strong>¿Cuándo se envía?</strong>${esc(c.aviso_envio)}</p>` : ''}`;
   cuerpo.querySelectorAll('.linea').forEach(li => {
     const v = li.dataset.v;
     li.querySelectorAll('.qty button').forEach(b => b.addEventListener('click', () => {
@@ -403,11 +406,12 @@ function pintarCarrito() {
     real.hidden = false;
     real.textContent = `Compra real. En Stripe confirmarás el pago de ${dinero(c.total_centavos)}`
       + `, que incluye ${dinero(c.envio_centavos)} de envío. Enviaremos el pedido a tu dirección.`;
-    $('pagar').setAttribute('aria-describedby', 'avisoReal');
   } else {
     real.hidden = true; real.textContent = '';
-    $('pagar').removeAttribute('aria-describedby');
   }
+  const avisosPago = [c.aviso_envio && 'plazoEnvio', !real.hidden && 'avisoReal'].filter(Boolean);
+  if (avisosPago.length) $('pagar').setAttribute('aria-describedby', avisosPago.join(' '));
+  else $('pagar').removeAttribute('aria-describedby');
 }
 
 const dlg = $('carrito');
