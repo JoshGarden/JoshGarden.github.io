@@ -45,7 +45,11 @@ async function llamar(ruta, { metodo = 'POST', cuerpo, idem } = {}) {
     signal: AbortSignal.timeout(15000),
   });
   const datos = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`stripe ${r.status}: ${datos.error?.message || 'error'}`.slice(0, 300));
+  if (!r.ok) {
+    // El texto libre de Stripe puede incluir partes de la llave y datos de facturación.
+    const codigo = String(datos.error?.code || 'error').replace(/[^a-z0-9_]/gi, '').slice(0, 60);
+    throw new Error('stripe ' + r.status + ' ' + codigo);
+  }
   return datos;
 }
 
@@ -56,7 +60,7 @@ export async function crearSesionCheckout({ pedido, lineas, base, anticipado = f
   if (!importesValidos(pedido, lineas)) throw new Error('Pedido fuera de tarifa o destino');
   const d = pedido.direccion;
   const meta = { tienda: 'tony_aguirre', politica: POLITICA, origen: 'MX', pedido_id: pedido.id, folio: pedido.folio };
-  // Las URLs de regreso quedan guardadas en Stripe: llevan solo el folio, nunca el token del pedido.
+  // Stripe recibe el folio y una prueba de regreso, nunca el token de consulta del pedido.
   // El navegador que pagó conserva el token en sessionStorage; en otro dispositivo se usa el enlace del correo.
   const volver = `${base}/mi-pedido?f=${encodeURIComponent(pedido.folio)}`;
   const resumen = lineas.map(l => `${l.variante_id}:${l.cantidad}`).join(',').slice(0, 500);

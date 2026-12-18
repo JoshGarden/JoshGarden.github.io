@@ -42,20 +42,33 @@ const srvResend = http.createServer(async (req, res) => {
   res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ id: 'em_' + resend.llamadas.length }));
 }).listen(P_RESEND);
 
-const stripe = { sesiones: [], fallar: false, estados: {} };
+const stripe = { operaciones: [], sesiones: [], fallar: false, estados: {} };
 const srvStripe = http.createServer(async (req, res) => {
   let b = ''; for await (const c of req) b += c;
   const enviar = (s, d) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(d)); };
-  const m = req.url.match(/^\/v1\/checkout\/sessions\/([^/?]+)$/);
+  const m = req.url.split('?')[0].match(/^\/v1\/checkout\/sessions\/([^/?]+)$/);
   if (req.method === 'GET' && m) {
     const id = decodeURIComponent(m[1]);
     return enviar(200, { id, object: 'checkout.session', status: 'open', payment_status: 'unpaid', livemode: false, ...stripe.estados[id] });
   }
   const f = new URLSearchParams(b);
+  const op = req.url.match(/^\/v1\/payment_intents\/(pi_[^/]+)\/(capture|cancel)$/);
+  if (op) {
+    const pi = Object.values(stripe.estados).find(e => e.payment_intent?.id === op[1]).payment_intent;
+    stripe.operaciones.push(op[2]);
+    if (op[2] === 'capture') {
+      assert.equal(f.get('amount_to_capture'), String(pi.amount));
+      assert.equal(f.get('metadata[validacion_mx]'), 'aprobada');
+      pi.status = 'succeeded'; pi.amount_received = pi.amount; pi.metadata.validacion_mx = 'aprobada'; pi.latest_charge.captured = true;
+    } else pi.status = 'canceled';
+    return enviar(200, pi);
+  }
   stripe.sesiones.push({ ruta: req.url, idem: req.headers['idempotency-key'], version: req.headers['stripe-version'], clave: req.headers.authorization, f });
   if (stripe.fallar) return enviar(500, { error: { message: 'caída' } });
   const id = 'cs_test_' + stripe.sesiones.length;
-  enviar(200, { id, url: 'https://checkout.stripe.test/' + id });
+  const sub = [...f].filter(([k]) => k.endsWith('[quantity]')).reduce((s, [, n]) => s + 69900 * Number(n), 0);
+  enviar(200, { id, amount_subtotal: sub, amount_total: sub + 10000, currency: 'mxn',
+    livemode: req.headers.authorization.includes('_live_'), total_details: { amount_shipping: 10000, amount_discount: 0, amount_tax: 0 }, url: 'https://checkout.stripe.test/' + id });
 }).listen(P_STRIPE);
 
 /* ---------- base limpia ---------- */
@@ -63,8 +76,8 @@ const db = new pg.Client({ connectionString: DB });
 await db.connect();
 await db.query(`truncate suscriptores, limites, eventos_pasarela, pedido_lineas, pedidos restart identity cascade`);
 await db.query(`update variantes set stock = null`);
-await db.query(`update ajustes set valor = valor || '{"paises_envio": null}'::jsonb where clave = 'tienda'`);
-const cobertura = v => db.query(`update ajustes set valor = jsonb_set(valor, '{paises_envio}', $1::jsonb) where clave = 'tienda'`, [JSON.stringify(v)]);
+await db.query(`update ajustes set valor = valor || '{"paises_envio": ["MX"]}'::jsonb where clave = 'tienda_mx_v1'`);
+const cobertura = v => db.query(`update ajustes set valor = jsonb_set(valor, '{paises_envio}', $1::jsonb) where clave = 'tienda_mx_v1'`, [JSON.stringify(v)]);
 const stockDe = async id => (await db.query('select stock from variantes where id = $1', [id])).rows[0].stock;
 const pedidoDe = async folio => (await db.query('select * from pedidos where folio = $1', [folio])).rows[0];
 
@@ -92,6 +105,7 @@ const ok = nombre => console.log(`  ✓ ${++n}. ${nombre}`);
 const pedir = (ruta, { metodo = 'GET', cuerpo, cookie, origen, ip, cab = {}, base = BASE } = {}) => fetch(base + ruta, {
   method: metodo, redirect: 'manual',
   headers: {
+    'x-vercel-ip-country': 'MX',
     ...(cuerpo ? { 'content-type': 'application/json' } : {}), ...((origen ?? base) ? { origin: origen ?? base } : {}),
     ...(cookie ? { cookie } : {}), 'x-forwarded-for': ip || `10.1.${Math.floor(++ipN / 250)}.${ipN % 250}`, ...cab,
   },
@@ -302,32 +316,42 @@ try {
   }
   {
     const { d } = await jsonDe(await pedir('/api/tienda/catalogo', { cookie }));
-    assert.equal(d.productos.length, 3); assert.equal(d.moneda, 'usd'); assert.equal(d.modo, 'prueba');
-    assert.equal(d.cobertura_definida, false); assert.equal(d.paises_envio, null);
+    assert.equal(d.productos.length, 3); assert.equal(d.moneda, 'mxn'); assert.equal(d.modo, 'prueba');
+    assert.equal(d.cobertura_definida, true); assert.deepEqual(d.paises_envio, ['MX']);
     for (const p of d.productos) {
       assert.deepEqual(p.variantes.map(v => v.talla), ['S', 'M', 'L', 'XL']);
-      for (const v of p.variantes) { assert.equal(v.precio_centavos, 3500); if (p.id === 'playera-ranger') {
+      for (const v of p.variantes) { assert.equal(v.precio_centavos, 69900); if (p.id === 'playera-ranger') {
         assert.equal(v.motivo, 'agotado'); assert.equal(v.disponible, false); assert.equal(v.max, 0);
       } else assert.equal(v.sin_confirmar, true); }
     }
-    ok('catálogo: 3 playeras × S/M/L/XL a US$35, sin confirmar, cobertura de envío sin definir');
+    ok('catálogo: 3 playeras × S/M/L/XL a $699 MXN, solo México');
   }
   {
     const { d } = await jsonDe(await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [
       { variante: 'playera-tony-s', cantidad: 1 }, { variante: 'playera-tony-m', cantidad: 1 }, { variante: 'playera-tony-s', cantidad: 1 }, { variante: 'playera-tazos-xl', cantidad: 1 },
     ] } }));
     assert.equal(d.lineas.length, 3); assert.equal(d.lineas[0].cantidad, 2);
-    assert.equal(d.subtotal_centavos, 14000); assert.equal(d.envio_centavos, 800); assert.equal(d.total_centavos, 14800);
+    assert.equal(d.subtotal_centavos, 279600); assert.equal(d.envio_centavos, 10000); assert.equal(d.total_centavos, 289600);
     assert.match(d.aviso_envio, /sale aproximadamente 3 semanas después de que confirmemos el pago/);
     assert.match(d.aviso_envio, /tiempo de traslado depende de la paquetería/);
-    ok('2 Tony S + 1 Tony M + 1 Tazos XL = USD 140 + USD 8 envío = USD 148 (líneas por producto+talla)');
+    ok('2 Tony S + 1 Tony M + 1 Tazos XL = MXN 2796 + MXN 100 envío = MXN 2896 (líneas por producto+talla)');
     assert.equal((await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'playera-tony-m', cantidad: 11 }] } })).status, 400);
     for (const cantidad of [-1, 1.5, 0]) assert.equal((await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'playera-tony-m', cantidad }] } })).status, 400);
     const { d: d3 } = await jsonDe(await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'no-existe', cantidad: 1 }] } }));
     assert.equal(d3.problemas[0].motivo, 'no_disponible'); assert.equal(d3.total_centavos, 0);
     ok('cantidades 11, −1, 1.5 y 0 → 400; variante inexistente → problema y total 0');
   }
-  const crear = async (lineas, opts = {}) => jsonDe(await pedir('/api/tienda/pedido', { metodo: 'POST', cookie, cuerpo: { lineas, cliente: opts.cliente || cliente }, base: opts.base }));
+  // Mantener también las regresiones de pedidos históricos con su tarifa original.
+  let historico = false;
+  async function convertirHistorico(folio) {
+    await db.query("update pedidos set moneda='usd', subtotal_centavos=(subtotal_centavos / 69900)*3500, envio_centavos=800, total_centavos=(subtotal_centavos / 69900)*3500 + 800 where folio=$1", [folio]);
+    await db.query("update pedido_lineas set precio_unitario_centavos=3500, importe_centavos=cantidad*3500 where pedido_id=(select id from pedidos where folio=$1)", [folio]);
+  }
+  const crear = async (lineas, opts = {}) => {
+    const resultado = await jsonDe(await pedir('/api/tienda/pedido', { metodo: 'POST', cookie, cuerpo: { lineas, cliente: opts.cliente || cliente }, base: opts.base, cab: opts.cab }));
+    if (historico && resultado.r.status === 201) await convertirHistorico(resultado.d.folio);
+    return resultado;
+  };
   {
     const { r, d } = await jsonDe(await pedir('/api/tienda/pedido', { metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'playera-tony-m', cantidad: 1 }], cliente: { nombre: '', email: 'x' } } }));
     assert.equal(r.status, 422); assert.ok(d.errores.nombre && d.errores.email && d.errores.calle && d.errores.pais);
@@ -341,10 +365,10 @@ try {
     assert.ok((await errorDe({ direccion: { cp: '6000' } })).cp, 'CP de México de 4 dígitos');
     assert.ok((await errorDe({ direccion: { calle: 'Reforma' } })).calle, 'calle sin número');
     assert.ok((await errorDe({ direccion: { colonia: '' } })).colonia, 'colonia obligatoria en México');
-    assert.ok((await errorDe({ direccion: { pais: 'US', cp: '9021' } })).cp, 'ZIP inválido');
+    assert.ok((await errorDe({ direccion: { pais: 'US', cp: '9021' } })).pais, 'destino extranjero');
     const total0 = (await db.query('select count(*)::int n from pedidos')).rows[0].n;
     const { r: rUs } = await crear([{ variante: 'playera-tony-m', cantidad: 1 }], { cliente: { ...cliente, telefono: '+1 (310) 555-0100', direccion: { calle: '100 Main St', colonia: '', ciudad: 'Los Angeles', estado: 'CA', cp: '90012-1234', pais: 'US' } } });
-    assert.equal(rUs.status, 201); assert.equal((await db.query('select count(*)::int n from pedidos')).rows[0].n, total0 + 1);
+    assert.equal(rUs.status, 422); assert.equal((await db.query('select count(*)::int n from pedidos')).rows[0].n, total0);
     const { r: rSn } = await crear([{ variante: 'playera-tony-m', cantidad: 1 }], { cliente: { ...cliente, direccion: { ...cliente.direccion, calle: 'Camino Real S/N' } } });
     assert.equal(rSn.status, 201);
     ok('checkout exige teléfono (8–15 dígitos), calle con número o S/N, CP válido para el país y colonia solo en México');
@@ -370,13 +394,13 @@ try {
     assert.equal(stripe.sesiones.at(-1).version, '2026-11-18.endive');
     assert.deepEqual([...s].filter(([k]) => k.includes('payment_method_types')), [['allowed_payment_method_types[0]', 'card']]);
     assert.equal(s.get('adaptive_pricing[enabled]'), 'false');
-    assert.equal(s.get('shipping_options[0][shipping_rate_data][fixed_amount][currency]'), 'usd');
+    assert.equal(s.get('shipping_options[0][shipping_rate_data][fixed_amount][currency]'), 'mxn');
     ok('Checkout solicita solo tarjeta con la versión de Stripe verificada en la tienda');
-    assert.equal(s.get('mode'), 'payment'); assert.equal(s.get('line_items[0][price_data][unit_amount]'), '3500');
-    assert.equal(s.get('line_items[0][quantity]'), '2'); assert.equal(s.get('line_items[0][price_data][currency]'), 'usd');
+    assert.equal(s.get('mode'), 'payment'); assert.equal(s.get('line_items[0][price_data][unit_amount]'), '69900');
+    assert.equal(s.get('line_items[0][quantity]'), '2'); assert.equal(s.get('line_items[0][price_data][currency]'), 'mxn');
     assert.equal(s.get('line_items[0][price_data][product_data][metadata][variante_id]'), 'playera-tony-m');
-    assert.equal(s.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '800');
-    assert.match(s.get('custom_text[submit][message]'), /^En una compra real, .*aproximadamente 3 semanas/);
+    assert.equal(s.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '10000');
+    assert.match(s.get('custom_text[submit][message]'), /En una compra real, .*aproximadamente 3 semanas/);
     assert.equal(s.get('shipping_options[0][shipping_rate_data][delivery_estimate]'), null);
     ok('carrito y Stripe aclaran que las 3 semanas son para despachar y no para entregar');
     assert.equal(s.get('metadata[lineas]'), 'playera-tony-m:2,playera-tazos-xl:1');
@@ -387,14 +411,14 @@ try {
     const enBase = (await db.query(`select (select row_to_json(p)::text from pedidos p where id = $1) || coalesce((select string_agg(row_to_json(e)::text, '') from eventos_pasarela e), '') t`, [fila.id])).rows[0].t;
     assert.equal(enBase.includes(d.token), false);
     for (const k of ['success_url', 'cancel_url']) {
-      const url = s.get(k); assert.equal(url.includes(d.token), false, k); assert.match(url, new RegExp(`/mi-pedido\\?f=${d.folio}&(regreso|cancelado)=1$`));
+      const url = s.get(k); assert.equal(url.includes(d.token), false, k); assert.match(url, new RegExp(`/mi-pedido\\?f=${d.folio}&(regreso|cancelado)=1(?:#v=[a-f0-9]{64})?$`));
     }
     assert.equal(JSON.stringify([...s]).includes(d.token), false);
     ok('token del pedido = HMAC del id con PEDIDOS_CLAVE; la base solo guarda su SHA-256 y Stripe nunca lo recibe (regreso solo con folio)');
     const rv = await estado(d.folio, d.token);
     assert.equal(rv.status, 200); assert.equal(rv.headers.get('cache-control'), 'no-store'); assert.equal(rv.headers.get('referrer-policy'), 'no-referrer');
     const v = (await rv.json()).pedido;
-    assert.equal(v.pago.estado, 'pendiente_pago'); assert.equal(v.total_centavos, 3 * 3500 + 800); assert.equal(v.comprobante_enviado, false); assert.ok(v.pagar_url); assert.equal(v.envio, null);
+    assert.equal(v.pago.estado, 'pendiente_pago'); assert.equal(v.total_centavos, 3 * 69900 + 10000); assert.equal(v.comprobante_enviado, false); assert.equal(v.pagar_url, null); assert.equal(v.envio, null);
     assert.deepEqual(v.lineas.map(l => [l.producto, l.talla, l.cantidad]).sort(), [['Playera Tazos', 'XL', 1], ['Playera Tony', 'M', 2]].sort());
     const plano = JSON.stringify(v);
     for (const secreto of [cliente.email, cliente.telefono, cliente.direccion.calle, cliente.direccion.colonia, cliente.direccion.cp, d.token, fila.id]) assert.equal(plano.includes(secreto), false, secreto);
@@ -406,6 +430,97 @@ try {
     ok('estado del pedido sin cookie y con la tienda cerrada: no-store, sin calle/teléfono/correo completo; token ajeno, alterado o de otro folio → 404');
   }
 
+  async function prepararAutorizacion({ d, r }, base = BASE, cambio = () => {}) {
+    const p = await pedidoDe(d.folio), live = p.modo === 'real', importe = p.total_centavos;
+    const form = stripe.sesiones.find(s => s.f.get('client_reference_id') === p.id).f;
+    assert.equal(form.get('payment_intent_data[capture_method]'), 'manual');
+    assert.equal(form.get('payment_intent_data[shipping][address][country]'), 'MX');
+    assert.equal(form.get('billing_address_collection'), 'required');
+    assert.equal(form.get('automatic_tax[enabled]'), 'false');
+    assert.equal(form.get('allow_promotion_codes'), 'false');
+    assert.equal([...form].filter(([k]) => k.startsWith('shipping_options') && k.endsWith('[amount]')).length, 1);
+    const v = new URL(form.get('success_url')).hash.slice(3);
+    const metadata = { pedido_id: p.id, folio: p.folio, origen: 'MX', politica: 'tony_mx_v1', tienda: 'tony_aguirre' };
+    const dir = () => ({ address: { country: 'MX' } });
+    const basePago = { livemode: live, currency: 'mxn', amount: importe };
+    const id = 'pi_' + p.folio;
+    const s = stripe.estados[p.pasarela_sesion] = {
+      status: 'complete', mode: 'payment', client_reference_id: p.id, metadata, livemode: live, currency: 'mxn',
+      amount_total: importe, amount_subtotal: importe - 10000, customer_details: dir(),
+      total_details: { amount_shipping: 10000, amount_tax: 0, amount_discount: 0 },
+      payment_intent: { id, metadata: { ...metadata }, ...basePago, status: 'requires_capture', capture_method: 'manual',
+        amount_capturable: importe, shipping: dir(), payment_method: { type: 'card', id: 'pm_1', livemode: live,
+          billing_details: dir(), card: { country: 'MX' } }, latest_charge: { ...basePago,
+          payment_method_details: { type: 'card', card: { country: 'MX' } }, billing_details: dir(),
+          payment_method: 'pm_1', payment_intent: id, captured: false } },
+    };
+    cambio(s, s.payment_intent);
+    return async (pais = 'MX', conCookie = true, firma = v) => jsonDe(await estado(d.folio, d.token, { base,
+      cookie: conCookie ? r.headers.get('set-cookie').split(';')[0] : '', cuerpo: { f: d.folio, t: d.token, v: firma },
+      cab: { 'x-vercel-ip-country': pais } }));
+  }
+  // Configuración de la tienda anterior y migración en la base efímera.
+  {
+    const { activarTarifa } = await import('../api/_lib/tarifa.js');
+    const antes = (await db.query('select id,stock from variantes order by id')).rows;
+    const anterior = await pedidoDe(pedido1.folio);
+    await db.query('begin');
+    try {
+      await db.query("update ajustes set clave='tienda', valor=$1 where clave='tienda_mx_v1'", [{ moneda:'usd', envio_centavos:800, paises_envio:['US','MX'] }]);
+      await db.query("update variantes set precio_centavos=3500");
+      await activarTarifa(db); await activarTarifa(db);
+      assert.deepEqual((await db.query('select id,stock from variantes order by id')).rows, antes);
+      assert.equal((await db.query("select 1 from ajustes where clave='tienda'")).rowCount, 0);
+      assert.equal((await db.query("select 1 from variantes where precio_centavos=69900")).rowCount, 12);
+      assert.deepEqual(await pedidoDe(pedido1.folio), anterior);
+    } finally { await db.query('rollback'); }
+    ok('el corte de tarifa es idempotente, inhabilita enlaces antiguos y respeta stock y pedidos');
+  }
+  const pieza = [{ variante: 'playera-tony-m', cantidad: 1, precio_centavos: 1 }];
+  for (const pais of ['US', 'CA', '']) {
+    const nAntes = stripe.sesiones.length;
+    assert.equal((await crear(pieza, { cab: { 'x-vercel-ip-country': pais, 'cf-ipcountry': 'MX' } })).r.status, 403);
+    assert.equal((await crear(pieza, { cliente: { ...cliente, direccion: { ...cliente.direccion, pais } } })).r.status, 422);
+    assert.equal(stripe.sesiones.length, nAntes);
+  }
+  ok('EE. UU., Canadá y país desconocido bloqueados antes de Stripe por origen o destino');
+  {
+    const compra = await crear(pieza), r = await prepararAutorizacion(compra);
+    const p = await pedidoDe(compra.d.folio);
+    assert.equal((await webhook('checkout.session.completed',sesionPagada(p))).d.resultado, 'esperando_captura_mx');
+    assert.equal((await r('MX', false)).r.status, 403);
+    assert.equal((await r('MX', true, 'invalida')).r.status, 403);
+    assert.equal(stripe.operaciones.length, 0);
+    for (let i = 0; i < 2; i++) {
+      const v = (await r()).d.pedido;
+      assert.deepEqual([v.pago.estado, v.moneda, v.subtotal_centavos, v.envio_centavos, v.total_centavos],
+        ['pagado', 'mxn', 69900, 10000, 79900]);
+    }
+    assert.deepEqual(stripe.operaciones, ['capture']);
+    ok('México pasa una sola vez por 799 MXN; enlace reenviado, webhook y firma ajena no capturan');
+  }
+  for (const pais of ['US','CA',undefined]) {
+    for (const cambio of [
+      (s, pi) => { pi.payment_method.card.country = pais; },
+      (s, pi) => { pi.latest_charge.payment_method_details.card.country = pais; },
+      (s, pi) => { pi.payment_method.billing_details.address.country = pais; },
+      (s, pi) => { pi.shipping.address.country = pais; },
+      s => { s.customer_details.address.country = pais; },
+      (s, pi) => { pi.latest_charge.billing_details.address.country = pais; },
+      s => { s.total_details.amount_shipping = 20000; },
+      (s, pi) => { pi.amount = 1; },
+      null,
+    ]) {
+      const r = await prepararAutorizacion(await crear(pieza), BASE, cambio || (() => {}));
+      assert.equal((await r(cambio ? 'MX' : pais || '')).d.pedido.pago.estado, 'cancelado');
+      assert.equal(stripe.operaciones.at(-1), 'cancel');
+    }
+  }
+  assert.equal(stripe.operaciones.filter(x => x === 'capture').length, 1);
+  ok('EE. UU., Canadá y datos ausentes en tarjeta, facturación, envío y regreso, o cargos alterados: cancelación sin captura');
+
+  await convertirHistorico(pedido1.folio);
+  historico = true;
   {
     const { d } = await crear([{ variante:'playera-tony-m', cantidad: 1 }]);
     const p = await pedidoDe(d.folio), n = resend.llamadas.length;
@@ -639,9 +754,9 @@ try {
     const { d } = await jsonDe(await pedir('/api/tienda/catalogo', { cookie }));
     assert.equal(d.cobertura_definida, true); assert.deepEqual(d.paises_envio, ['MX']);
     const { r, d: e } = await crear([{ variante: 'playera-tony-m', cantidad: 1 }], { cliente: { ...cliente, direccion: { ...cliente.direccion, pais: 'US' } } });
-    assert.equal(r.status, 422); assert.match(e.errores.pais, /no enviamos/);
+    assert.equal(r.status, 422); assert.match(e.errores.pais, /Solo enviamos a México/);
     assert.equal((await crear([{ variante: 'playera-tony-m', cantidad: 1 }])).r.status, 201);
-    ok('con cobertura ["MX"]: dirección en US → 422; en MX → 201 (USD no implica EE. UU.)');
+    ok('con cobertura ["MX"]: dirección en US → 422; en MX → 201');
     await cobertura(null);
   }
 
@@ -757,10 +872,13 @@ try {
       assert.equal(real.r.status, 201); assert.equal(await stockDe('playera-tazos-m'), 0);
       assert.equal((await pedir('/api/tienda/pedido', { base: PUB_REAL, metodo: 'POST', cuerpo: { lineas: [{ variante: 'playera-tazos-m', cantidad: 1 }], cliente } })).status, 409);
       const pr = await pedidoDe(real.d.folio);
-      const plazoReal = stripe.sesiones.at(-1).f.get('custom_text[submit][message]');
+      const plazoReal = stripe.sesiones.at(-1).f.get('custom_text[submit][message]').split('confirmar el pago. ').pop();
       assert.match(plazoReal, /^Tu pedido saldrá aproximadamente 3 semanas después de que confirmemos el pago/);
       const n0 = resend.llamadas.length;
-      assert.equal((await webhook('checkout.session.completed', sesionPagada(pr), { livemode: true })).d.resultado, 'pagado');
+      assert.equal((await webhook('checkout.session.completed', sesionPagada(pr), { livemode: true })).d.resultado, 'esperando_captura_mx');
+      const regreso = await prepararAutorizacion(real, PUB_REAL);
+      assert.equal((await regreso()).d.pedido.pago.estado, 'pagado');
+      assert.match(resend.llamadas.at(-1).texto, /Total: \$1,498 MXN/);
       const m = resend.llamadas.at(-1); assert.equal(resend.llamadas.length, n0 + 1); assert.doesNotMatch(m.html, /Modo prueba/);
       assert.equal((await vistaDe(real.d.folio, enlaceDe(m.texto).t)).pago.estado, 'pagado');
       assert.equal(m.asunto, `Pago recibido · pedido ${real.d.folio}`);
@@ -775,7 +893,7 @@ try {
     } finally { srvPub.kill(); srvPubReal.kill(); }
     const lista = await jsonDe(await admin('/api/admin/tienda'));
     assert.equal(lista.r.status, 200); assert.equal(lista.d.lista_para_publico, false); assert.equal(lista.d.migracion_envio, true);
-    assert.match(lista.d.faltan.join(), /clave de prueba/); assert.match(lista.d.faltan.join(), /paises_envio/); assert.match(lista.d.faltan.join(), /existencias/);
+    assert.match(lista.d.faltan.join(), /clave de prueba/); assert.match(lista.d.faltan.join(), /cobertura_sin_definir/); assert.match(lista.d.faltan.join(), /existencias/);
     assert.equal(JSON.stringify(lista.d).includes('sk_test'), false);
     assert.equal((await pedir('/api/admin/tienda')).status, 401);
     ok('GET /api/admin/tienda (ADMIN_KEY) dice qué falta para vender, sin mostrar secretos');
@@ -783,6 +901,7 @@ try {
 
   console.log('Conciliación del cron');
   {
+    await cobertura(['MX']);
     const mk = async () => { const { d } = await crear([{ variante: 'playera-tony-xl', cantidad: 1 }]); return pedidoDe(d.folio); };
     const pagadaSinWebhook = await mk(), vencida = await mk(), sinSesion = await mk(), abierta = await mk();
     const vencidaLive = await mk(), vencidaSinModo = await mk(), vencidaAjena = await mk();

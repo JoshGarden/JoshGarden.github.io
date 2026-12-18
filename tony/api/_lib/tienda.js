@@ -208,7 +208,7 @@ export async function crearPedido({ entrada, cliente, modo }) {
   const token = tokenPedido(id);
   return tx(async c => {
     const ajustes = await ajustesTienda(c);
-    revisarCobertura(ajustes, cliente.direccion.pais, modo);
+    revisarCobertura(ajustes, cliente.direccion.pais);
     const r = await c.query(LECTURA_VARIANTES + ' for update of v', [lineasIn.map(l => l.variante)]);
     const porId = new Map(preciosActuales(r.rows).map(v => [v.id, v]));
     const lineas = [];
@@ -303,7 +303,7 @@ function diferenciasPago(p, { sesionId, livemode, total, moneda }) {
 }
 
 /**
- * Procesa un pago confirmado por un webhook ya firmado.
+ * Procesa una captura verificada en MXN o el webhook firmado de una compra anterior.
  * Solo queda «pagado» si coinciden sesión, modo, importe y moneda (y, en real, hay existencias).
  * Cualquier discrepancia deja el pedido «en_revision»: NO es compra confirmada, no se envía correo
  * de pagado ni se surte; el inventario apartado se conserva hasta revisarlo.

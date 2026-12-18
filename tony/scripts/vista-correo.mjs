@@ -20,13 +20,13 @@ fs.writeFileSync(path.join(salida, 'correo.txt'), `Asunto: ${m.asunto}\n\n${m.te
 console.log(`Asunto: ${m.asunto}\nHTML: ${(Buffer.byteLength(m.html) / 1024).toFixed(1)} KB`);
 
 const pedido = {
-  id: '00000000-0000-4000-8000-000000000000', folio: 'TA-EJEMPL', modo: 'prueba', moneda: 'usd', nombre: 'Nombre Apellido', email: 'tu-correo@ejemplo.com',
+  id: '00000000-0000-4000-8000-000000000000', folio: 'TA-EJEMPL', modo: 'prueba', moneda: 'mxn', nombre: 'Nombre Apellido', email: 'tu-correo@ejemplo.com',
   direccion: { calle: 'Calle Ejemplo 123', colonia: 'Centro', ciudad: 'Ciudad de México', estado: 'CDMX', cp: '06000', pais: 'MX' },
-  subtotal_centavos: 10500, envio_centavos: 800, total_centavos: 11300, pagado_en: '2026-12-19T01:12:00Z',
+  subtotal_centavos: 209700, envio_centavos: 10000, total_centavos: 219700, pagado_en: '2026-12-19T01:12:00Z',
 };
 const lineas = [
-  { producto_nombre: 'Playera Tony', talla: 'M', cantidad: 2, precio_unitario_centavos: 3500, importe_centavos: 7000 },
-  { producto_nombre: 'Playera Ranger', talla: 'XL', cantidad: 1, precio_unitario_centavos: 3500, importe_centavos: 3500 },
+  { producto_nombre: 'Playera Tony', talla: 'M', cantidad: 2, precio_unitario_centavos: 69900, importe_centavos: 139800 },
+  { producto_nombre: 'Playera Tazos', talla: 'XL', cantidad: 1, precio_unitario_centavos: 69900, importe_centavos: 69900 },
 ];
 const mp = correoPedidoPagado(pedido, lineas);
 fs.writeFileSync(path.join(salida, 'correo-pedido.html'), base ? mp.html.replaceAll('https://tonyaguirre.com.mx/assets/correo/', `${base.replace(/\/$/, '')}/`) : mp.html);

@@ -222,13 +222,13 @@ const accesoReal = () => catalogo?.acceso_anticipado === true && catalogo?.demos
 /* ---------- avisos ---------- */
 function avisos() {
   const a = catalogo.vista_previa ? ['<p class="aviso rojo">Vista previa privada · la tienda está cerrada al público</p>'] : [];
-  if (accesoReal()) a.unshift('<p class="aviso rojo">Acceso anticipado · Compra real en MXN</p>');
+  if (accesoReal() && catalogo.compra_disponible) a.unshift('<p class="aviso rojo">Acceso anticipado · Compra real en MXN</p>');
   a.push('<p class="aviso">Compra, tarjeta, facturación y envío solo en México</p>');
   if (catalogo.solo_mexico) a.push('<p class="aviso rojo">Para pagar debes conectarte desde México.</p>');
   else if (!catalogo.compra_disponible) a.push(`<p class="aviso rojo">Compras no disponibles${catalogo.faltan ? ' · falta: ' + esc(catalogo.faltan.join(', ')) : ' por ahora'}</p>`);
   if (catalogo.modo === 'prueba') a.push('<p class="aviso">Modo prueba · ningún pago es real</p>');
   if (!catalogo.demostracion && catalogo.productos.some(p => p.variantes.some(v => v.sin_confirmar))) a.push('<p class="aviso">Existencias sin confirmar · solo para probar el flujo</p>');
-  if (!catalogo.pago_disponible) a.push(`<p class="aviso">Pagos no configurados (${esc(catalogo.pago_motivo)}) · el pedido se registra sin cobro</p>`);
+  if (!catalogo.pago_disponible && catalogo.modo === 'prueba') a.push('<p class="aviso">Prueba sin pasarela de pago.</p>');
   if (!catalogo.cobertura_definida) a.push(`<p class="aviso">Cobertura de envío sin definir · ${catalogo.modo === 'real' ? 'checkout bloqueado' : 'en modo real el checkout queda bloqueado'}</p>`);
   $('avisos').innerHTML = a.join('');
 }
@@ -403,7 +403,7 @@ function pintarCarrito() {
   real.hidden = false;
   real.textContent = (accesoReal() ? 'Compra real. ' : '') + 'Productos ' + dinero(c.subtotal_centavos)
     + ' + envío obligatorio ' + dinero(c.envio_centavos) + ' = total ' + dinero(c.total_centavos)
-    + '. Solo México. Usa una tarjeta emitida en México con facturación en México. Vuelve a esta pestaña al terminar en Stripe.';
+    + '. Usa una tarjeta emitida y facturada en México. Mantén abierta esta pestaña hasta que Stripe te devuelva a la tienda.';
   const avisosPago = [c.aviso_envio && 'plazoEnvio', !real.hidden && 'avisoReal'].filter(Boolean);
   if (avisosPago.length) $('pagar').setAttribute('aria-describedby', avisosPago.join(' '));
   else $('pagar').removeAttribute('aria-describedby');
@@ -419,6 +419,12 @@ dlg.addEventListener('close', () => $('abrirCarrito').focus());
 $('checkout').addEventListener('submit', async e => {
   e.preventDefault();
   if (calculando || !cotizacion || $('pagar').disabled || cotizacion.problemas?.length) return; // nunca pagar con un total sin confirmar
+  try {
+    sessionStorage.setItem('tony-validar', '1'); sessionStorage.removeItem('tony-validar');
+    if (!navigator.cookieEnabled) throw new Error();
+  } catch {
+    $('notaPago').textContent = 'Activa las cookies y el almacenamiento de esta pestaña para confirmar el pago.'; return;
+  }
   const f = new FormData(e.target), val = k => String(f.get(k) || '').trim();
   document.querySelectorAll('.campo .err').forEach(x => x.textContent = '');
   document.querySelectorAll('.campo input, .campo select').forEach(x => x.removeAttribute('aria-invalid'));
@@ -429,10 +435,10 @@ $('checkout').addEventListener('submit', async e => {
   try {
     const { r, d } = await api('/api/tienda/pedido', { method: 'POST', body: JSON.stringify({ lineas: carrito, cliente }) });
     if (r.status === 201) {
-      carrito = []; guardar();
       // El token se queda en esta pestaña: Stripe nos regresa solo con el folio (nunca con el token en su URL).
       try { sessionStorage.setItem('tony-pedido:' + d.folio, d.token); }
       catch { nota.textContent = 'Activa el almacenamiento de esta pestaña antes de iniciar el pago.'; return; }
+      carrito = []; guardar();
       if (d.pagar_url) { nota.textContent = 'Te llevamos a Stripe…'; location.href = d.pagar_url; return; }
       location.href = `/mi-pedido?f=${encodeURIComponent(d.folio)}&sinpago=1`; return;
     }
@@ -462,23 +468,24 @@ document.querySelectorAll('.drawer a').forEach(a => a.addEventListener('click', 
   if (!r.ok) { $('grid').innerHTML = `<p class="nota mal">${esc(d.mensaje || 'La tienda no está disponible.')}</p>`; return; }
   catalogo = d; moneda = d.moneda || moneda;
   avisos(); paises(); pintarCatalogo(); actualizar();
+  if (!catalogo.compra_disponible) {
+    $('pagar').textContent = catalogo.solo_mexico ? 'Pago disponible solo en México' : 'Pago temporalmente no disponible';
+    $('pieCompra').textContent = 'Puedes consultar el total sin realizar cargos ni apartar inventario.';
+  }
   if (catalogo.demostracion) {
-    $('pagar').textContent = 'Probar en Stripe sin cobro';
+    if (catalogo.compra_disponible) $('pagar').textContent = 'Probar en Stripe sin cobro';
     const demo = document.createElement('p');
     demo.className = 'aviso-real';
     demo.textContent = 'En Stripe usa solo la Visa de prueba 4000 0048 4000 8001, una fecha futura y tres dígitos de seguridad ficticios.';
     $('pagar').before(demo);
     $('pieCompra').textContent = 'Simulación sin cargo ni envío. Usa solo datos ficticios y tarjetas de prueba de Stripe. La confirmación de prueba se muestra aquí, sin enviar correos.';
-    const ejemplo = { nombre: 'Cliente de prueba', email: 'hola@tonyaguirre.com.mx', telefono: '+1 310 555 0100',
+    const ejemplo = { nombre: 'Cliente de prueba', email: 'hola@tonyaguirre.com.mx', telefono: '+52 55 5555 0100',
       calle: '100 Calle Ejemplo', colonia: 'Centro', cp: '06000', ciudad: 'Cuauhtémoc', estado: 'Ciudad de México', pais: 'MX' };
     for (const [campo, valor] of Object.entries(ejemplo)) $('c-' + campo).value = valor;
     $('c-email').readOnly = true;
     $('checkout').querySelector('h3').textContent = 'Envío de prueba';
     $('checkout').querySelectorAll('input').forEach(i => i.autocomplete = 'off');
   }
-  // La colonia solo es obligatoria en México (en otros países no existe ese campo).
-  const colonia = () => { const mx = $('c-pais').value === 'MX' || !$('c-pais').value; $('c-colonia').required = mx; $('l-colonia').textContent = mx ? 'Colonia' : 'Colonia o barrio (opcional)'; };
-  $('c-pais').addEventListener('change', colonia); colonia();
 })();
 }
 </script>
