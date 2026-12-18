@@ -40,8 +40,12 @@ export function revisarCobertura(ajustes, pais, modo) {
  * - Prueba: NUNCA toca el inventario vendible; todo se trata como existencias sin confirmar.
  * - Real: hacen falta existencias confirmadas (stock no nulo) y suficientes.
  */
+export const retirado = producto => producto === 'playera-ranger';
+
 function disponibilidad(v, modo, cantidad = 1) {
   if (!v || !v.p_activo || !v.activo) return { ok: false, motivo: 'no_disponible' };
+  // Modelo retirado del drop. También rige para cotizaciones, reservas y sandbox.
+  if (retirado(v.pid)) return { ok: false, motivo: 'agotado', max: 0 };
   if (!Number.isInteger(v.precio_centavos)) return { ok: false, motivo: 'sin_precio' };
   if (modo === 'prueba') return { ok: true, sinConfirmar: true, max: MAX_POR_LINEA };
   if (v.stock === null) return { ok: false, motivo: 'stock_sin_confirmar' };
@@ -135,8 +139,11 @@ export function cpValido(cp, pais) {
  * - Público (Merch abierta, sin vista previa): además modo real y correo activo para cualquier comprador.
  *   Con clave de prueba, sin clave o con el correo restringido, el público no puede comprar ni apartar.
  */
-export function faltantesCompra({ publico, pasarela }) {
+export function faltantesCompra({ publico, pasarela, invitacion = null }) {
+  // La preventa exige todas las mismas comprobaciones que la tienda abierta.
+  if (invitacion === 'real') publico = true;
   const f = [];
+  if (invitacion && (!pasarela.disponible || pasarela.modo !== invitacion)) f.push('modo de pago de la invitación');
   if (!pedidosClaveLista()) f.push('PEDIDOS_CLAVE');
   if (pasarela.motivo === 'entorno_no_productivo') f.push('clave de prueba para este entorno');
   if (pasarela.motivo === 'clave_invalida') f.push('clave de Stripe inválida');

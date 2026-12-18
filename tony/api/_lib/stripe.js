@@ -47,11 +47,12 @@ async function llamar(ruta, { metodo = 'POST', cuerpo, idem } = {}) {
   return datos;
 }
 
-export async function crearSesionCheckout({ pedido, lineas, base }) {
+export async function crearSesionCheckout({ pedido, lineas, base, anticipado = false }) {
   // Las URLs de regreso quedan guardadas en Stripe: llevan solo el folio, nunca el token del pedido.
   // El navegador que pagó conserva el token en sessionStorage; en otro dispositivo se usa el enlace del correo.
   const volver = `${base}/mi-pedido?f=${encodeURIComponent(pedido.folio)}`;
   const resumen = lineas.map(l => `${l.variante_id}:${l.cantidad}`).join(',').slice(0, 500);
+  const origenVenta = anticipado ? { canal: 'acceso_anticipado' } : {};
   const cuerpo = {
     mode: 'payment',
     locale: 'es',
@@ -81,8 +82,8 @@ export async function crearSesionCheckout({ pedido, lineas, base }) {
         fixed_amount: { amount: pedido.envio_centavos, currency: pedido.moneda },
       },
     }],
-    metadata: { pedido_id: pedido.id, folio: pedido.folio, lineas: resumen },
-    payment_intent_data: { metadata: { pedido_id: pedido.id, folio: pedido.folio } },
+    metadata: { ...origenVenta, pedido_id: pedido.id, folio: pedido.folio, lineas: resumen },
+    payment_intent_data: { metadata: { ...origenVenta, pedido_id: pedido.id, folio: pedido.folio } },
   };
   return llamar('/v1/checkout/sessions', { cuerpo, idem: `checkout-${pedido.id}` });
 }

@@ -306,17 +306,19 @@ try {
     assert.equal(d.cobertura_definida, false); assert.equal(d.paises_envio, null);
     for (const p of d.productos) {
       assert.deepEqual(p.variantes.map(v => v.talla), ['S', 'M', 'L', 'XL']);
-      for (const v of p.variantes) { assert.equal(v.precio_centavos, 3500); assert.equal(v.sin_confirmar, true); }
+      for (const v of p.variantes) { assert.equal(v.precio_centavos, 3500); if (p.id === 'playera-ranger') {
+        assert.equal(v.motivo, 'agotado'); assert.equal(v.disponible, false); assert.equal(v.max, 0);
+      } else assert.equal(v.sin_confirmar, true); }
     }
     ok('catálogo: 3 playeras × S/M/L/XL a US$35, sin confirmar, cobertura de envío sin definir');
   }
   {
     const { d } = await jsonDe(await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [
-      { variante: 'playera-tony-s', cantidad: 1 }, { variante: 'playera-tony-m', cantidad: 1 }, { variante: 'playera-tony-s', cantidad: 1 }, { variante: 'playera-ranger-xl', cantidad: 1 },
+      { variante: 'playera-tony-s', cantidad: 1 }, { variante: 'playera-tony-m', cantidad: 1 }, { variante: 'playera-tony-s', cantidad: 1 }, { variante: 'playera-tazos-xl', cantidad: 1 },
     ] } }));
     assert.equal(d.lineas.length, 3); assert.equal(d.lineas[0].cantidad, 2);
     assert.equal(d.subtotal_centavos, 14000); assert.equal(d.envio_centavos, 800); assert.equal(d.total_centavos, 14800);
-    ok('2 Tony S + 1 Tony M + 1 Ranger XL = USD 140 + USD 8 envío = USD 148 (líneas por producto+talla)');
+    ok('2 Tony S + 1 Tony M + 1 Tazos XL = USD 140 + USD 8 envío = USD 148 (líneas por producto+talla)');
     assert.equal((await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'playera-tony-m', cantidad: 11 }] } })).status, 400);
     for (const cantidad of [-1, 1.5, 0]) assert.equal((await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'playera-tony-m', cantidad }] } })).status, 400);
     const { d: d3 } = await jsonDe(await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: [{ variante: 'no-existe', cantidad: 1 }] } }));
@@ -345,9 +347,20 @@ try {
     assert.equal(rSn.status, 201);
     ok('checkout exige teléfono (8–15 dígitos), calle con número o S/N, CP válido para el país y colonia solo en México');
   }
+  {
+    const ranger = ['s','m','l','xl'].map(t => ({ variante: 'playera-ranger-' + t, cantidad: 1 }));
+    const { d } = await jsonDe(await pedir('/api/tienda/cotizar', { metodo: 'POST', cookie, cuerpo: { lineas: ranger } }));
+    assert.equal(d.problemas.length, 4);
+    assert.ok(d.problemas.every(l => l.motivo === 'agotado'));
+    assert.equal(d.total_centavos, 0);
+    const antes = stripe.sesiones.length;
+    assert.equal((await crear(ranger)).r.status, 409);
+    assert.equal(stripe.sesiones.length, antes);
+    ok('Ranger agotada en las cuatro tallas, incluida la demo, sin generar sesión de pago');
+  }
   let pedido1;
   {
-    const { r, d } = await crear([{ variante: 'playera-tony-m', cantidad: 2 }, { variante: 'playera-ranger-xl', cantidad: 1 }]);
+    const { r, d } = await crear([{ variante: 'playera-tony-m', cantidad: 2 }, { variante: 'playera-tazos-xl', cantidad: 1 }]);
     assert.equal(r.status, 201); assert.match(d.folio, /^TA-[A-Z0-9]{6}$/); assert.match(d.pagar_url, /checkout\.stripe\.test/);
     pedido1 = d;
     const s = stripe.sesiones.at(-1).f;
@@ -360,7 +373,7 @@ try {
     assert.equal(s.get('line_items[0][quantity]'), '2'); assert.equal(s.get('line_items[0][price_data][currency]'), 'usd');
     assert.equal(s.get('line_items[0][price_data][product_data][metadata][variante_id]'), 'playera-tony-m');
     assert.equal(s.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '800');
-    assert.equal(s.get('metadata[lineas]'), 'playera-tony-m:2,playera-ranger-xl:1');
+    assert.equal(s.get('metadata[lineas]'), 'playera-tony-m:2,playera-tazos-xl:1');
     assert.match(stripe.sesiones.at(-1).idem, /^checkout-/);
     ok('pedido 201 → Stripe Checkout con precios del servidor, tallas y cantidades en metadata');
     const fila = await pedidoDe(d.folio);
@@ -376,7 +389,7 @@ try {
     assert.equal(rv.status, 200); assert.equal(rv.headers.get('cache-control'), 'no-store'); assert.equal(rv.headers.get('referrer-policy'), 'no-referrer');
     const v = (await rv.json()).pedido;
     assert.equal(v.pago.estado, 'pendiente_pago'); assert.equal(v.total_centavos, 3 * 3500 + 800); assert.equal(v.comprobante_enviado, false); assert.ok(v.pagar_url); assert.equal(v.envio, null);
-    assert.deepEqual(v.lineas.map(l => [l.producto, l.talla, l.cantidad]).sort(), [['Playera Ranger', 'XL', 1], ['Playera Tony', 'M', 2]].sort());
+    assert.deepEqual(v.lineas.map(l => [l.producto, l.talla, l.cantidad]).sort(), [['Playera Tazos', 'XL', 1], ['Playera Tony', 'M', 2]].sort());
     const plano = JSON.stringify(v);
     for (const secreto of [cliente.email, cliente.telefono, cliente.direccion.calle, cliente.direccion.colonia, cliente.direccion.cp, d.token, fila.id]) assert.equal(plano.includes(secreto), false, secreto);
     assert.match(v.correo, /^a•+@prueba\.test$/);
@@ -510,7 +523,7 @@ try {
     const e = enlaceDe(m.texto);
     assert.deepEqual([e.f, e.t], [pedido1.folio, tokenEsperado(p.id)]);
     assert.ok(m.html.includes(`href="https://tonyaguirre.com.mx/mi-pedido#f=${pedido1.folio}&amp;t=${e.t}"`));
-    for (const t of ['Ver estado de mi pedido', 'Pago <span', 'recibido', `Pedido ${pedido1.folio}`, 'Playera Tony', 'Talla M · 2 × USD', 'Playera Ranger', 'Talla XL · 1 × USD',
+    for (const t of ['Ver estado de mi pedido', 'Pago <span', 'recibido', `Pedido ${pedido1.folio}`, 'Playera Tony', 'Talla M · 2 × USD', 'Playera Tazos', 'Talla XL · 1 × USD',
       'Subtotal', 'USD 105.00', 'Envío', 'USD 8.00', 'Total', 'USD 113.00', 'Calle 1', 'Modo prueba', 'Si el botón no abre', '<!--[if mso]>', 'logo.jpg', 'tazos.jpg']) assert.ok(m.html.includes(t), t);
     for (const t of ['Ver estado de mi pedido: https://tonyaguirre.com.mx/mi-pedido#f=', '- Playera Tony · Talla M · 2 × USD 35.00 = USD 70.00', 'Total: USD 113.00', 'Envío: USD 8.00']) assert.ok(m.texto.includes(t), t);
     assert.doesNotMatch(m.html + m.texto, /te avisaremos|te notificaremos|recibirás un correo|localhost|\.webp/i);
@@ -628,9 +641,15 @@ try {
     const { d } = await jsonDe(await pedir('/api/tienda/catalogo', { cookie, base: BASE_REAL }));
     const vs = d.productos.flatMap(p => p.variantes);
     assert.equal(d.modo, 'real');
-    assert.ok(vs.filter(v => v.id !== 'playera-tazos-s').every(v => !v.disponible && v.motivo === 'stock_sin_confirmar'));
+    assert.ok(vs.filter(v => v.id !== 'playera-tazos-s' && !v.id.startsWith('playera-ranger-')).every(v => !v.disponible && v.motivo === 'stock_sin_confirmar'));
     assert.equal(vs.find(v => v.id === 'playera-tazos-s').disponible, true);
     assert.equal((await crear([{ variante: 'playera-tony-m', cantidad: 1 }], { base: BASE_REAL })).r.status, 409);
+    await db.query("update variantes set stock=200 where producto_id='playera-ranger'");
+    const mixto = [{variante:'playera-ranger-m',cantidad:1}, {variante:'playera-tazos-s',cantidad:1}];
+    assert.equal((await crear(mixto, {base:BASE_REAL})).r.status, 409);
+    assert.equal(await stockDe('playera-tazos-s'), 1);
+    assert.equal(await stockDe('playera-ranger-m'), 200);
+    ok('Ranger no se puede apartar aunque tenga existencias antiguas o aparezca en un carrito mixto');
     ok('real: existencias sin confirmar no se venden (409); solo la variante con stock confirmado');
     assert.equal((await crear([{ variante: 'playera-tazos-s', cantidad: 2 }], { base: BASE_REAL })).r.status, 409);
     const { r: r3, d: real1 } = await crear([{ variante: 'playera-tazos-s', cantidad: 1 }], { base: BASE_REAL });

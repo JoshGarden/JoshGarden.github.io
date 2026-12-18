@@ -4,12 +4,14 @@ import { catalogo, esPublico, faltantesCompra } from '../_lib/tienda.js';
 import { pasarela } from '../_lib/stripe.js';
 
 export const GET = manejar(async request => {
-  exigirTienda(request);
-  const preview = esPreview(request);
+  const invitacion = exigirTienda(request);
+  const preview = !invitacion && esPreview(request);
   const p = pasarela();
-  const faltan = faltantesCompra({ publico: esPublico(preview), pasarela: p });
+  const faltan = faltantesCompra({ publico: esPublico(preview), pasarela: p, invitacion });
   const datos = await catalogo(p.modo);
+  if (invitacion === 'real' && !datos.cobertura_definida) faltan.push('cobertura de envío');
   return json({
+    acceso_anticipado: invitacion === 'real', demostracion: invitacion === 'prueba',
     ok: true, ...datos, vista_previa: preview,
     compra_disponible: faltan.length === 0,
     // Los nombres de la configuración que falta solo se muestran en la vista previa privada.

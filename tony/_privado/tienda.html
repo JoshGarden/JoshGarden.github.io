@@ -52,6 +52,19 @@
   .nota{min-height:1.3em;margin-top:8px;font-size:13px;font-weight:600;letter-spacing:.04em;color:var(--cream)}
   .nota.mal{color:#ff6b6b}
 
+  /* Producto agotado en todas sus tallas: sello sobre el tercio inferior, sin tapar el personaje */
+  .media{position:relative;width:100%}
+  .media .sello{position:absolute;left:50%;bottom:8%;width:clamp(min(170px,94%),72%,300px);height:auto;aspect-ratio:356/96;
+    transform:translateX(-50%) rotate(-7deg);filter:drop-shadow(0 4px 10px rgba(0,0,0,.75));pointer-events:none}
+  .prod.agotado .media > img:first-child{filter:grayscale(.55) brightness(.7) drop-shadow(0 0 8px rgba(255,30,30,.35))}
+  .agotado-txt{margin-top:6px;font-weight:700;font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:#ff6b6b}
+  .prod.agotado .tallas input:disabled + span{opacity:.6;text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:var(--red)}
+  .prod.agotado .fila{display:none}
+  .prod.agotado .qty button:disabled, .prod.agotado .agregar[disabled]{cursor:not-allowed}
+  .aviso-real{border:2px solid var(--red);background:rgba(227,20,27,.14);padding:10px 12px;font-size:14px;font-weight:700;line-height:1.4;color:#fff}
+  .aviso-agotadas{margin-top:14px;border:2px dashed #ff6b6b;padding:10px 12px;font-size:14px;font-weight:600;line-height:1.4;color:#fff;display:grid;gap:8px}
+  .aviso-agotadas .btn{font-size:13px;justify-self:start}
+
   .abrir-carrito{position:fixed;right:clamp(14px,2vw,28px);bottom:clamp(14px,2vw,28px);z-index:15;border-radius:40px;padding:.4em 1.4em;background:#000}
   .abrir-carrito b{display:inline-grid;place-items:center;min-width:1.6em;height:1.6em;border-radius:1em;background:var(--red);color:#fff;font-size:.8em}
 
@@ -77,6 +90,7 @@
   .vacio{margin-top:24px;color:var(--cream)}
   .totales{margin-top:18px;display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:16px}
   .totales .t{font-weight:700;font-size:20px;padding-top:6px;border-top:1px solid #5a1010}
+  .checkout[hidden]{display:none}
   .checkout{margin-top:22px;display:grid;gap:12px}
   .checkout h3{font-family:"Bungee",sans-serif;font-weight:400;font-size:18px;text-transform:uppercase;margin-top:6px}
   .campo{display:flex;flex-direction:column;gap:4px}
@@ -162,9 +176,10 @@
       </div>
       <div class="campo"><label for="c-pais">País</label><select id="c-pais" name="pais" autocomplete="country" required><option value="">Elige un país</option></select><span class="err" id="e-pais"></span></div>
       <div class="campo"><label for="c-referencias">Referencias (opcional)</label><input id="c-referencias" name="referencias" maxlength="200"><span class="err" id="e-referencias"></span></div>
+      <p class="aviso-real" id="avisoReal" hidden></p>
       <button class="btn full" id="pagar" type="submit">Continuar al pago</button>
       <p class="nota" id="notaPago" role="status"></p>
-      <p class="letra">El pago se procesa en Stripe. Tu pedido solo se marca como pagado cuando Stripe nos lo confirma.</p>
+      <p id="pieCompra" class="letra">El pago se procesa en Stripe. Tu pedido solo se marca como pagado cuando Stripe nos lo confirma.</p>
     </form>
   </div>
 </dialog>
@@ -191,12 +206,22 @@ async function api(ruta, opciones = {}) {
   return { r, d };
 }
 
+/* ---------- agotados / acceso anticipado ---------- */
+const varianteAgotada = v => Boolean(v) && v.disponible === false && v.motivo === 'agotado';
+const productoAgotado = p => Array.isArray(p?.variantes) && p.variantes.length > 0 && p.variantes.every(varianteAgotada);
+// Una línea del carrito está agotada si la cotización lo dice o, de respaldo, si el catálogo la marca así.
+const lineaAgotada = l => varianteAgotada(l) ||
+  Boolean(catalogo?.productos?.some(p => p.variantes.some(v => v.id === l.variante && varianteAgotada(v))));
+// La demostración es un modo aparte (sin cobro): el aviso de compra real nunca se muestra ahí.
+const accesoReal = () => catalogo?.acceso_anticipado === true && catalogo?.demostracion !== true;
+
 /* ---------- avisos ---------- */
 function avisos() {
   const a = catalogo.vista_previa ? ['<p class="aviso rojo">Vista previa privada · la tienda está cerrada al público</p>'] : [];
+  if (accesoReal()) a.unshift('<p class="aviso rojo">Acceso anticipado · Compra real en USD</p>');
   if (!catalogo.compra_disponible) a.push(`<p class="aviso rojo">Compras no disponibles${catalogo.faltan ? ' · falta: ' + esc(catalogo.faltan.join(', ')) : ' por ahora'}</p>`);
   if (catalogo.modo === 'prueba') a.push('<p class="aviso">Modo prueba · ningún pago es real</p>');
-  if (catalogo.productos.some(p => p.variantes.some(v => v.sin_confirmar))) a.push('<p class="aviso">Existencias sin confirmar · solo para probar el flujo</p>');
+  if (!catalogo.demostracion && catalogo.productos.some(p => p.variantes.some(v => v.sin_confirmar))) a.push('<p class="aviso">Existencias sin confirmar · solo para probar el flujo</p>');
   if (!catalogo.pago_disponible) a.push(`<p class="aviso">Pagos no configurados (${esc(catalogo.pago_motivo)}) · el pedido se registra sin cobro</p>`);
   if (!catalogo.cobertura_definida) a.push(`<p class="aviso">Cobertura de envío sin definir · ${catalogo.modo === 'real' ? 'checkout bloqueado' : 'en modo real el checkout queda bloqueado'}</p>`);
   $('avisos').innerHTML = a.join('');
@@ -223,19 +248,25 @@ function pintarCatalogo() {
   const g = $('grid');
   g.innerHTML = catalogo.productos.map(p => {
     const precios = [...new Set(p.variantes.map(v => v.precio_centavos))];
-    return `<article class="prod" data-p="${esc(p.id)}">
-      <img src="${esc(p.imagen)}" alt="${esc(p.nombre)}">
+    const agotado = productoAgotado(p), dis = agotado ? 'disabled' : '';
+    const idTxt = `ag-${esc(p.id)}`;
+    return `<article class="prod${agotado ? ' agotado' : ''}" data-p="${esc(p.id)}"${agotado ? ` data-agotado="1" aria-describedby="${idTxt}"` : ''}>
+      <div class="media">
+        <img src="${esc(p.imagen)}" alt="${esc(p.nombre)}${agotado ? ' (agotada)' : ''}">
+        ${agotado ? '<img class="sello" src="assets/sold-out.svg" alt="" aria-hidden="true" width="356" height="96">' : ''}
+      </div>
       <h2>${esc(p.nombre)}</h2>
       <p class="precio">${precios.length === 1 ? dinero(precios[0]) : 'Desde ' + dinero(Math.min(...precios))}</p>
-      <fieldset><legend>Talla</legend><div class="tallas">
+      ${agotado ? `<p class="agotado-txt" id="${idTxt}">Agotada en todas las tallas</p>` : ''}
+      <fieldset ${dis}><legend>Talla</legend><div class="tallas">
         ${p.variantes.map((v, i) => `<label><input type="radio" name="t-${esc(p.id)}" value="${esc(v.id)}" ${v.disponible ? '' : 'disabled'} ${i === 0 && v.disponible ? '' : ''}
           aria-label="Talla ${esc(v.talla)}${v.disponible ? '' : ' (' + esc(MOTIVOS[v.motivo] || 'no disponible') + ')'}"><span>${esc(v.talla)}</span></label>`).join('')}
       </div></fieldset>
       <div class="fila">
         <div class="qty" role="group" aria-label="Cantidad">
-          <button type="button" data-d="-1" aria-label="Quitar una pieza">−</button><output aria-live="polite">1</output><button type="button" data-d="1" aria-label="Agregar una pieza">+</button>
+          <button type="button" data-d="-1" aria-label="Quitar una pieza" ${dis}>−</button><output aria-live="polite">1</output><button type="button" data-d="1" aria-label="Agregar una pieza" ${dis}>+</button>
         </div>
-        <button type="button" class="btn agregar">Agregar</button>
+        <button type="button" class="btn agregar" ${dis}>${agotado ? 'Agotada' : 'Agregar'}</button>
       </div>
       <p class="nota" role="status"></p>
     </article>`;
@@ -243,10 +274,13 @@ function pintarCatalogo() {
   g.removeAttribute('aria-busy');
   g.querySelectorAll('.prod').forEach(card => {
     const p = catalogo.productos.find(x => x.id === card.dataset.p);
+    if (!p) return;
     const out = card.querySelector('output'), nota = card.querySelector('.nota');
+    const agotado = card.dataset.agotado === '1';
     const elegida = () => p.variantes.find(v => v.id === card.querySelector('input:checked')?.value);
     const maxDe = v => v ? v.max : 10;
     card.querySelectorAll('.qty button').forEach(b => b.addEventListener('click', () => {
+      if (agotado) return;
       const n = Math.min(maxDe(elegida()), Math.max(1, Number(out.value || out.textContent) + Number(b.dataset.d)));
       out.textContent = n;
     }));
@@ -254,8 +288,10 @@ function pintarCatalogo() {
       nota.textContent = ''; nota.className = 'nota';
       out.textContent = Math.min(Number(out.textContent), maxDe(elegida()));
     }));
-    card.querySelector('.agregar').addEventListener('click', () => {
+    card.querySelector('.agregar')?.addEventListener('click', () => {
+      if (agotado) { nota.textContent = 'Agotada en todas las tallas'; nota.className = 'nota mal'; return; }
       const v = elegida();
+      if (varianteAgotada(v)) { nota.textContent = `Talla ${v.talla} agotada`; nota.className = 'nota mal'; return; }
       if (!v) { nota.textContent = 'Elige una talla'; nota.className = 'nota mal'; card.querySelector('input:not(:disabled)')?.focus(); return; }
       const n = Number(out.textContent), tope = Math.min(MAX, v.max || MAX);
       const ya = carrito.find(l => l.variante === v.id), antes = ya ? ya.cantidad : 0;
@@ -314,32 +350,64 @@ function pintarCarrito() {
     cuerpo.innerHTML = '<p class="vacio">Tu carrito está vacío.</p>'; $('checkout').hidden = true; return;
   }
   const c = cotizacion;
-  cuerpo.innerHTML = `<ul class="lineas">${c.lineas.map(l => `<li class="linea" data-v="${esc(l.variante)}">
+  const lineas = Array.isArray(c.lineas) ? c.lineas : [];
+  const agotadas = lineas.filter(lineaAgotada);
+  const otras = lineas.length - agotadas.length;
+  cuerpo.innerHTML = `${agotadas.length ? `<div class="aviso-agotadas" role="alert">
+      <span>${agotadas.length === 1 ? 'Una talla de tu carrito se agotó' : `${agotadas.length} tallas de tu carrito se agotaron`}.
+        ${otras ? 'Quítala' + (agotadas.length === 1 ? '' : 's') + ' para pagar el resto de tu pedido.' : 'Quítala' + (agotadas.length === 1 ? '' : 's') + ' para continuar.'}</span>
+      <button type="button" class="btn" id="quitarAgotadas">Quitar agotadas${otras ? ' y seguir' : ''}</button></div>` : ''}
+    <ul class="lineas">${lineas.map(l => { const ag = lineaAgotada(l); return `<li class="linea" data-v="${esc(l.variante)}">
       <img src="${esc(l.imagen || 'assets/logo-tony.webp')}" alt="">
-      <div><h3>${esc(l.producto || 'Artículo')}</h3><p class="det">Talla ${esc(l.talla || '—')} · ${dinero(l.precio_centavos)} c/u</p>
+      <div><h3>${esc(l.producto || 'Artículo')}</h3><p class="det">Talla ${ag ? `<s>${esc(l.talla || '—')}</s>` : esc(l.talla || '—')} · ${dinero(l.precio_centavos)} c/u</p>
         <div class="ctrl"><div class="qty" role="group" aria-label="Cantidad de ${esc(l.producto)} talla ${esc(l.talla)}">
-          <button type="button" data-d="-1" aria-label="Quitar una pieza" ${l.cantidad <= 1 ? 'disabled' : ''}>−</button><output>${l.cantidad}</output>
-          <button type="button" data-d="1" aria-label="Agregar una pieza" ${l.disponible && l.cantidad >= l.max ? 'disabled' : ''}>+</button></div>
-          <button type="button" class="quitar">Eliminar</button></div></div>
+          <button type="button" data-d="-1" aria-label="Quitar una pieza" ${ag || l.cantidad <= 1 ? 'disabled' : ''}>−</button><output>${l.cantidad}</output>
+          <button type="button" data-d="1" aria-label="Agregar una pieza" ${ag || (l.disponible && l.cantidad >= l.max) ? 'disabled' : ''}>+</button></div>
+          <button type="button" class="quitar" aria-label="Eliminar ${esc(l.producto || 'artículo')} talla ${esc(l.talla || '')}">Eliminar</button></div></div>
       <span class="imp">${l.disponible ? dinero(l.importe_centavos) : '—'}</span>
-      ${l.disponible ? '' : `<p class="problema">${esc(MOTIVOS[l.motivo] || 'No disponible')}${l.max ? ` · máximo ${l.max}` : ''}</p>`}
-    </li>`).join('')}</ul>
+      ${ag ? '<p class="problema">Agotada · quítala para pagar lo demás</p>'
+        : l.disponible ? '' : `<p class="problema">${esc(MOTIVOS[l.motivo] || 'No disponible')}${l.max ? ` · máximo ${l.max}` : ''}</p>`}
+    </li>`; }).join('')}</ul>
     <div class="totales"><span>Subtotal</span><span>${dinero(c.subtotal_centavos)}</span>
       <span>${esc(c.envio_descripcion)}</span><span>${dinero(c.envio_centavos)}</span>
       <span class="t">Total</span><span class="t">${dinero(c.total_centavos)}</span></div>`;
   cuerpo.querySelectorAll('.linea').forEach(li => {
-    const v = li.dataset.v, linea = carrito.find(x => x.variante === v);
+    const v = li.dataset.v;
     li.querySelectorAll('.qty button').forEach(b => b.addEventListener('click', () => {
+      const linea = carrito.find(x => x.variante === v);
+      if (!linea || b.disabled) return; // la línea pudo quitarse mientras se recalculaba
       linea.cantidad = Math.max(1, Math.min(MAX, linea.cantidad + Number(b.dataset.d))); guardar(); actualizar();
     }));
-    li.querySelector('.quitar').addEventListener('click', () => {
+    li.querySelector('.quitar')?.addEventListener('click', () => {
       carrito = carrito.filter(x => x.variante !== v); guardar(); actualizar(); $('cerrarCarrito').focus();
     });
   });
+  $('quitarAgotadas')?.addEventListener('click', () => {
+    const fuera = new Set(agotadas.map(l => l.variante));
+    carrito = carrito.filter(x => !fuera.has(x.variante)); guardar(); actualizar();
+    $('notaPago').className = 'nota';
+    $('notaPago').textContent = carrito.length ? 'Quitamos las tallas agotadas. Recalculando tu total…' : '';
+    $('cerrarCarrito').focus();
+  });
   $('checkout').hidden = false;
   bloquearPago();
-  $('notaPago').textContent = c.problemas.length ? 'Quita o ajusta los artículos marcados para continuar.' : '';
-  $('notaPago').className = c.problemas.length ? 'nota mal' : 'nota';
+  const problemas = Array.isArray(c.problemas) ? c.problemas.length : 0;
+  $('notaPago').textContent = !problemas ? ''
+    : agotadas.length && agotadas.length === lineas.filter(l => !l.disponible).length
+      ? 'Quita las tallas agotadas para pagar lo demás.'
+      : 'Quita o ajusta los artículos marcados para continuar.';
+  $('notaPago').className = problemas ? 'nota mal' : 'nota';
+  // Acceso anticipado: dejar claro antes del botón que es un pedido real con envío y cobro en Stripe.
+  const real = $('avisoReal');
+  if (accesoReal()) {
+    real.hidden = false;
+    real.textContent = `Compra real. En Stripe confirmarás el pago de ${dinero(c.total_centavos)}`
+      + `, que incluye ${dinero(c.envio_centavos)} de envío. Enviaremos el pedido a tu dirección.`;
+    $('pagar').setAttribute('aria-describedby', 'avisoReal');
+  } else {
+    real.hidden = true; real.textContent = '';
+    $('pagar').removeAttribute('aria-describedby');
+  }
 }
 
 const dlg = $('carrito');
@@ -351,7 +419,7 @@ dlg.addEventListener('close', () => $('abrirCarrito').focus());
 /* ---------- checkout ---------- */
 $('checkout').addEventListener('submit', async e => {
   e.preventDefault();
-  if (calculando || !cotizacion) return; // nunca pagar con un total sin confirmar
+  if (calculando || !cotizacion || $('pagar').disabled || cotizacion.problemas?.length) return; // nunca pagar con un total sin confirmar
   const f = new FormData(e.target), val = k => String(f.get(k) || '').trim();
   document.querySelectorAll('.campo .err').forEach(x => x.textContent = '');
   document.querySelectorAll('.campo input, .campo select').forEach(x => x.removeAttribute('aria-invalid'));
@@ -394,6 +462,20 @@ document.querySelectorAll('.drawer a').forEach(a => a.addEventListener('click', 
   if (!r.ok) { $('grid').innerHTML = `<p class="nota mal">${esc(d.mensaje || 'La tienda no está disponible.')}</p>`; return; }
   catalogo = d; moneda = d.moneda || moneda;
   avisos(); paises(); pintarCatalogo(); actualizar();
+  if (catalogo.demostracion) {
+    $('pagar').textContent = 'Probar en Stripe sin cobro';
+    const demo = document.createElement('p');
+    demo.className = 'aviso-real';
+    demo.textContent = 'En Stripe usa solo la Visa de prueba 4242 4242 4242 4242, una fecha futura y tres dígitos de seguridad ficticios.';
+    $('pagar').before(demo);
+    $('pieCompra').textContent = 'Simulación sin cargo ni envío. Usa solo datos ficticios y tarjetas de prueba de Stripe. La confirmación va al buzón interno de la tienda.';
+    const ejemplo = { nombre: 'Cliente de prueba', email: 'hola@tonyaguirre.com.mx', telefono: '+1 310 555 0100',
+      calle: '100 Calle Ejemplo', colonia: 'Centro', cp: '06000', ciudad: 'Cuauhtémoc', estado: 'Ciudad de México', pais: 'MX' };
+    for (const [campo, valor] of Object.entries(ejemplo)) $('c-' + campo).value = valor;
+    $('c-email').readOnly = true;
+    $('checkout').querySelector('h3').textContent = 'Envío de prueba';
+    $('checkout').querySelectorAll('input').forEach(i => i.autocomplete = 'off');
+  }
   // La colonia solo es obligatoria en México (en otros países no existe ese campo).
   const colonia = () => { const mx = $('c-pais').value === 'MX' || !$('c-pais').value; $('c-colonia').required = mx; $('l-colonia').textContent = mx ? 'Colonia' : 'Colonia o barrio (opcional)'; };
   $('c-pais').addEventListener('change', colonia); colonia();

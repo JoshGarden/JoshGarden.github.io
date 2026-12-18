@@ -34,7 +34,9 @@ export function leerCookie(request, nombre) {
   const c = request.headers.get('cookie') || '';
   for (const parte of c.split(';')) {
     const i = parte.indexOf('=');
-    if (i > 0 && parte.slice(0, i).trim() === nombre) return decodeURIComponent(parte.slice(i + 1).trim());
+    if (i > 0 && parte.slice(0, i).trim() === nombre) {
+      try { return decodeURIComponent(parte.slice(i + 1).trim()); } catch { return null; }
+    }
   }
   return null;
 }
@@ -79,9 +81,52 @@ export const merchAbierta = () => {
   return process.env.MERCH_ESTADO === 'abierta' && !!drop && Date.now() >= Date.parse(drop);
 };
 
-/** La tienda solo responde si está abierta al público o si quien pide tiene la vista previa. */
+/* Invitaciones al drop. Solo se configuran hashes de enlaces aleatorios en Vercel.
+ * El permiso no se hereda de la vista previa editorial ni de los parámetros UTM.
+ * La firma queda ligada al entorno, a esa invitación y al límite del lanzamiento. */
+const COOKIE_DROP = '__Host-tony-drop';
+
+function ventanaInvitacion() {
+  const entorno = process.env.VERCEL_ENV;
+  if (!['production', 'preview'].includes(entorno) || !process.env.PREVIEW_KEY) return null;
+  if (entorno === 'production' && process.env.MERCH_ESTADO !== 'abierta') return null;
+  const tope = Date.parse(DROP_POR_DEFECTO);
+  const limite = entorno === 'preview' ? tope : Math.min(tope, Date.parse(fechaDrop()));
+  if (!Number.isFinite(limite) || Date.now() >= limite) return null;
+  return { limite, entorno };
+}
+
+function firmaInvitacion(hash, ventana) {
+  if (!ventana || !/^[a-f0-9]{64}$/.test(hash)) return null;
+  const permitidas = (process.env.INVITACIONES_DROP_SHA256 || '').split(',');
+  if (!permitidas.some(h => igual(h.trim(), hash))) return null;
+  return hmac(process.env.PREVIEW_KEY, ['drop-v1', ventana.entorno, ventana.limite, hash].join(':'));
+}
+
+export function cookieInvitacion(codigo) {
+  if (typeof codigo !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(codigo)) return null;
+  const ventana = ventanaInvitacion();
+  const hash = sha256(codigo);
+  const firma = firmaInvitacion(hash, ventana);
+  if (!firma) return null;
+  const segundos = Math.ceil((ventana.limite - Date.now()) / 1000);
+  return `${COOKIE_DROP}=${hash}.${firma}; Path=/; Max-Age=${segundos}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export function tipoInvitacion(request) {
+  const valor = leerCookie(request, COOKIE_DROP);
+  if (!valor || !/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(valor)) return null;
+  const ventana = ventanaInvitacion();
+  const [hash, firma] = valor.split('.');
+  const esperada = firmaInvitacion(hash, ventana);
+  if (!esperada || !igual(esperada, firma)) return null;
+  return ventana.entorno === 'production' ? 'real' : 'prueba';
+}
+
 export function exigirTienda(request) {
-  if (merchAbierta() || esPreview(request)) return;
+  if (merchAbierta()) return null;
+  const invitacion = tipoInvitacion(request);
+  if (invitacion || esPreview(request)) return invitacion;
   throw new ErrorHttp(403, 'tienda_cerrada', 'La tienda todavía no abre');
 }
 

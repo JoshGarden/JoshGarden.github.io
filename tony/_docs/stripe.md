@@ -90,3 +90,12 @@ Las cuatro pruebas de apertura y las 73 comprobaciones del flujo incluyen los ca
 4. Revisar los términos de compra y el aviso de privacidad con los datos del responsable.
 5. Validar que las confirmaciones de pago de Resend lleven al pedido correcto. Los cambios de envío se registran como se describe en [pedidos.md](pedidos.md).
 6. Para la apertura autorizada, configurar `MERCH_ESTADO=abierta` y volver a desplegar. Las rutas públicas de la tienda se mantienen cerradas hasta `DROP_AT`, incluso si el interruptor se prepara antes. La portada consulta al servidor al llegar a cero y solo ofrece el enlace si hay pagos reales y correo habilitados. Si la tienda continúa cerrada, sigue disponible la lista de espera.
+
+## Acceso anticipado de diciembre de 2026
+
+Los enlaces de invitación tienen la forma `/acceso#<código>`. El código se genera con 24 bytes aleatorios en base64url. Vercel guarda en `INVITACIONES_DROP_SHA256` solo las huellas SHA-256 hexadecimales, separadas por comas y distintas por entorno. El cliente borra el fragmento de la URL y lo canjea por POST en el mismo origen. La cookie de acceso es privada y se valida también al cotizar y al crear el pedido. No registrar, guardar en el repositorio ni publicar las invitaciones. Para retirar un enlace, quitar su huella y volver a desplegar. Si es una vista previa protegida, revocar también su enlace compartido en Vercel.
+
+- En producción la tienda pública permanece cerrada hasta el viernes 18 de diciembre a las 19:00 de CDMX. El acceso anticipado permite compras reales. Exige las claves de producción, webhook, confirmación por correo, inventario y cobertura habituales. La sesión de pago y su PaymentIntent llevan la etiqueta `canal=acceso_anticipado`.
+- En Preview las invitaciones solo admiten Stripe Sandbox. La confirmación se entrega al buzón interno configurado para las pruebas. La tienda sustituye los datos de envío por ejemplos y no descuenta piezas. Utilizar exclusivamente tarjetas de prueba de Stripe.
+- Las invitaciones del drop dejan de funcionar a las 19:00 CDMX. La vista previa editorial y las etiquetas UTM no otorgan permisos de compra anticipada.
+- El catálogo conserva la ficha de Ranger. El bloqueo en `api/_lib/tienda.js` impide cotizar o reservar sus cuatro tallas. Las existencias físicas históricas se conservan aparte del stock vendible.

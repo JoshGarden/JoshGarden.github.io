@@ -4,6 +4,7 @@
   "buildCommand": "",
   "outputDirectory": ".",
   "functions": {
+    "api/tienda/invitacion.js": { "includeFiles": "_privado/acceso.html" },
     "api/pagina-merch.js": { "includeFiles": "_privado/**" },
     "api/pagina-mi-pedido.js": { "includeFiles": "_privado/**" }
   },
@@ -28,6 +29,7 @@
     { "src": "/(_privado|_docs|db|scripts|pruebas|node_modules)(/.*)?", "status": 404 },
     { "src": "/api/_lib(/.*)?", "status": 404 },
     { "src": "/(package\\.json|package-lock\\.json|vercel\\.json|README\\.md|\\.gitignore|\\.vercelignore)", "status": 404 },
+    { "src": "/acceso/?", "dest": "/api/tienda/invitacion" },
     { "src": "/merch(\\.html)?(/.*)?", "dest": "/api/pagina-merch" },
     { "src": "/tienda(\\.html)?(/.*)?", "dest": "/api/pagina-merch" },
     { "src": "/pedido(\\.html)?(/.*)?", "dest": "/api/pagina-pedido" },
