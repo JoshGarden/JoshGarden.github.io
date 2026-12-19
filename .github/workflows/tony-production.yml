@@ -1,0 +1,96 @@
+name: Tony Aguirre - production
+on:
+  push:
+    branches: [master]
+
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      github.repository_id == '159265758' &&
+      github.repository == 'JoshGarden/JoshGarden.github.io' &&
+      github.actor_id == '39507835' && github.actor == 'JoshGarden' &&
+      github.triggering_actor == 'JoshGarden' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    concurrency:
+      group: tony-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Comprobar que el envío sigue siendo la punta de master
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api repos/JoshGarden/JoshGarden.github.io/git/ref/heads/master --jq '.object.sha')
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Ya hay una versión posterior en master. Se omite este envío.'
+          fi
+
+      - name: Autenticar solo este despliegue con Vercel
+        if: steps.current.outputs.publish == 'true'
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: team_12UGHLPWHnDYiON59ghdV8uO
+          audience: https://vercel.com/israelpina/tony-aguirre
+
+      # Vercel descarga el SHA exacto. El runner no ejecuta código del sitio.
+      - name: Publicar tony y comprobar el dominio de producción
+        if: steps.current.outputs.publish == 'true'
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { setTimeout as wait } from 'node:timers/promises'
+          const { VERCEL_TOKEN, VERCEL_ORG_ID, GITHUB_SHA } = process.env
+          if (!VERCEL_TOKEN || VERCEL_ORG_ID !== 'team_12UGHLPWHnDYiON59ghdV8uO' || !/^[a-f0-9]{40}$/.test(GITHUB_SHA)) {
+            throw new Error('Falta la autorización o la revisión de origen')
+          }
+          const project = 'prj_Ph4JZFkFqAv3FpGCfTubmpXgah6e'
+          const domain = 'tonyaguirre.com.mx'
+          async function deployment(path, data) {
+            const url = new URL('https://api.vercel.com/v13/deployments' + path)
+            url.searchParams.set('teamId', VERCEL_ORG_ID)
+            const response = await fetch(url, {
+              method: data ? 'POST' : 'GET',
+              headers: { Authorization: 'Bearer ' + VERCEL_TOKEN, 'Content-Type': 'application/json' },
+              redirect: 'error',
+              body: data ? JSON.stringify(data) : undefined,
+              signal: AbortSignal.timeout(30000)
+            })
+            if (!response.ok) throw new Error('Vercel HTTP ' + response.status)
+            return response.json()
+          }
+          const { id } = await deployment('', {
+            name: 'tony-aguirre', project, target: 'production',
+            projectSettings: { rootDirectory: 'tony', framework: null },
+            gitSource: { type: 'github', repoId: 159265758, ref: 'master', sha: GITHUB_SHA },
+            withLatestCommit: false
+          })
+          if (!/^dpl_[a-zA-Z0-9]+$/.test(id)) throw new Error('Despliegue sin identificador')
+          console.log('Vercel:', id, 'master:', GITHUB_SHA)
+          for (let attempt = 0; attempt < 85; attempt++) {
+            await wait(5000)
+            const d = await deployment('/' + id)
+            if (['ERROR', 'CANCELED', 'BLOCKED'].includes(d.readyState) || d.aliasError) {
+              throw new Error('Vercel no completó el despliegue o la asignación de dominio')
+            }
+            if (d.readyState !== 'READY') continue
+            const live = await deployment('/' + domain)
+            if (live.id !== id) continue
+            const sha = live.meta?.githubCommitSha ?? live.gitSource?.sha
+            if (live.target !== 'production' || sha !== GITHUB_SHA ||
+                (live.projectId ?? live.project?.id) !== project) {
+              throw new Error('La revisión o el proyecto de producción no coincide')
+            }
+            console.log('Revisión verificada en https://' + domain + '/merch')
+            process.exit(0)
+          }
+          throw new Error('No se confirmó la publicación en el dominio a tiempo')
+          NODE
