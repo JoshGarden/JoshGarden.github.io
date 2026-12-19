@@ -34,6 +34,19 @@
       const abierto = c.merch === 'abierta' && ahora >= objetivo;
       abierta = abierto && c.venta === true;
       const soloCatalogo = abierto && c.venta === false && explorar;
+      if (abierto && c.soldout === true) {
+        abierta = false;
+        if (explorar) { explorar.hidden = true; explorar.removeAttribute('href'); }
+        enlace.hidden = true;
+        enlace.removeAttribute('href');
+        lista.hidden = false;
+        box.hidden = true;
+        titulo.textContent = 'Sold out';
+        titulo.style.cssText = 'font-family:"Rubik Beastly","Bungee",sans-serif;font-size:clamp(52px,6vw,96px);color:#e3141b;letter-spacing:.02em;line-height:1;text-transform:uppercase;text-shadow:0 0 24px rgba(227,20,27,.65),0 3px 0 rgba(90,0,0,.7);margin:.1em 0 .15em';
+        fecha.textContent = 'Gracias. El drop se agotó. Déjanos tu correo para el próximo.';
+        timer = setTimeout(consultar, 60000);
+        return;
+      }
       if (explorar) {
         explorar.hidden = !soloCatalogo;
         if (soloCatalogo) explorar.href = destino;

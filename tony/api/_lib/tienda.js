@@ -1,3 +1,4 @@
+import { VENTA_CERRADA } from './cierre.js';
 import { activarTarifa, validarTarifa, TARIFA, PRECIO } from './tarifa.js';
 import { q, tx } from './db.js';
 import { ErrorHttp } from './http.js';
@@ -140,6 +141,7 @@ export function faltantesCompra({ publico, pasarela, invitacion = null }) {
   // La preventa exige todas las mismas comprobaciones que la tienda abierta.
   if (invitacion === 'real') publico = true;
   const f = [];
+  if (VENTA_CERRADA) f.push('venta cerrada (sold out)');
   if (invitacion && (!pasarela.disponible || pasarela.modo !== invitacion)) f.push('modo de pago de la invitación');
   if (!pedidosClaveLista()) f.push('PEDIDOS_CLAVE');
   if (pasarela.motivo === 'entorno_no_productivo') f.push('clave de prueba para este entorno');
