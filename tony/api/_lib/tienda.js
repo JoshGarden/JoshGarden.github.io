@@ -146,11 +146,13 @@ export function faltantesCompra({ publico, pasarela, invitacion = null }) {
   // Una cookie de vista previa no autoriza apartar mercancía ni cobrar antes de la apertura.
   if (!publico && pasarela.modo === 'real' && !merchAbierta()) f.push('apertura de ventas');
   if (pasarela.motivo === 'live_bloqueada') f.push('PAGOS_REALES');
-  if (pasarela.modo === 'real' && !process.env.STRIPE_WEBHOOK_SECRET) f.push('STRIPE_WEBHOOK_SECRET');
+  const paypal = pasarela.proveedor === 'paypal';
+  if (paypal && (!pasarela.disponible || invitacion)) f.push('PayPal no disponible');
+  if (!paypal && pasarela.modo === 'real' && !process.env.STRIPE_WEBHOOK_SECRET) f.push('STRIPE_WEBHOOK_SECRET');
   if (publico) {
-    if (!pasarela.disponible) f.push('STRIPE_SECRET_KEY');
-    else if (pasarela.modo !== 'real') f.push('STRIPE_SECRET_KEY live (hay una clave de prueba)');
-    if (!process.env.STRIPE_WEBHOOK_SECRET && !f.includes('STRIPE_WEBHOOK_SECRET')) f.push('STRIPE_WEBHOOK_SECRET');
+    if (!paypal && !pasarela.disponible) f.push('STRIPE_SECRET_KEY');
+    else if (pasarela.modo !== 'real') f.push(paypal ? 'PayPal de prueba' : 'STRIPE_SECRET_KEY live (hay una clave de prueba)');
+    if (!paypal && !process.env.STRIPE_WEBHOOK_SECRET && !f.includes('STRIPE_WEBHOOK_SECRET')) f.push('STRIPE_WEBHOOK_SECRET');
     const c = configCorreo();
     if (!c.activo || !c.remitente || !c.proveedor) f.push('correo (CORREO_ACTIVO, CORREO_REMITENTE y proveedor)');
     else if (c.soloA.length) f.push('CORREO_SOLO_A vacío (hoy restringe destinatarios)');
@@ -308,10 +310,11 @@ function diferenciasPago(p, { sesionId, livemode, total, moneda }) {
  * Cualquier discrepancia deja el pedido «en_revision»: NO es compra confirmada, no se envía correo
  * de pagado ni se surte; el inventario apartado se conserva hasta revisarlo.
  */
-export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moneda, livemode, capturaValidada = false }) {
+export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moneda, livemode, capturaValidada = false, proveedor = 'stripe' }) {
   const r = await c.query('select * from pedidos where id = $1 for update', [pedidoId]);
   const p = r.rows[0];
   if (!p) return 'pedido_inexistente';
+  if ((p.pasarela || 'stripe') !== proveedor) return 'pasarela_distinta';
   if (p.estado === 'pagado') return 'ya_pagado';
   if (p.estado === 'en_revision') return 'ya_en_revision';
   // Una sesión completada con autorización manual no acredita la captura.
@@ -334,15 +337,15 @@ export async function marcarPagado(c, { pedidoId, sesionId, pagoId, total, moned
       `update pedidos set estado = 'en_revision', actualizado = now(), pasarela_pago = coalesce($2, pasarela_pago),
               requiere_revision = $3
         where id = $1`,
-      [pedidoId, pagoId, `Pago avisado por Stripe que no cuadra: ${problemas.join('; ')}`.slice(0, 1000)],
+      [pedidoId, pagoId, `Pago avisado por ${proveedor === 'paypal' ? 'PayPal' : 'Stripe'} que no cuadra: ${problemas.join('; ')}`.slice(0, 1000)],
     );
     return 'en_revision';
   }
   await c.query(
     `update pedidos set estado = 'pagado', pagado_en = now(), actualizado = now(),
-            pasarela = 'stripe', pasarela_pago = $2, requiere_revision = null
+            pasarela = $3, pasarela_pago = $2, requiere_revision = null
       where id = $1`,
-    [pedidoId, pagoId],
+    [pedidoId, pagoId, proveedor],
   );
   return 'pagado';
 }
@@ -353,6 +356,7 @@ export async function liberarPorPasarela(c, { pedidoId, sesionId, livemode }) {
   const p = r.rows[0];
   if (!p) return 'pedido_inexistente';
   if (p.estado !== 'pendiente_pago') return 'sin_cambio';
+  if (p.pasarela === 'paypal') return 'pasarela_distinta';
   if (diferenciasSesion(p, { sesionId, livemode }).length) return 'sesion_distinta';
   return (await liberarPedido(pedidoId, 'expirado', c)) ? 'liberado' : 'sin_cambio';
 }

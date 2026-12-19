@@ -81,7 +81,7 @@ function pintar(p) {
   let mensaje = p.pago.detalle;
   if (p.moneda === 'mxn' && p.pago.estado === 'cancelado') mensaje = 'No se completó el cobro. Solo aceptamos compras, envíos, facturación y tarjetas de México. Tu banco podría mostrar una retención temporal.';
   if (p.pago.estado === 'pendiente_pago') {
-    if (regreso) mensaje = 'Estamos esperando la confirmación de Stripe. Esta página se actualiza sola; no cierres ni vuelvas a pagar.';
+    if (regreso) mensaje = 'Estamos esperando la confirmación del pago. Esta página se actualiza sola. No la cierres ni vuelvas a pagar.';
     else if (cancelado && p.reserva_expira) mensaje = `Cancelaste el pago. Apartamos tus piezas hasta el ${fecha(p.reserva_expira)}.`;
     else if (!p.pagar_url && sinpago) mensaje = 'Pedido registrado SIN cobro: los pagos no están habilitados en esta vista previa.';
     else if (p.reserva_expira) mensaje = `Tu pedido está apartado hasta el ${fecha(p.reserva_expira)} mientras completas el pago.`;
@@ -140,7 +140,7 @@ async function cargar() {
 
 if (!folio) location.replace('/');
 else if (!token) sinEnlace(regreso ? 'Pago sin confirmar' : 'Abre el enlace de tu correo',
-  regreso ? 'Termina la compra en la pestaña donde la iniciaste. Un enlace de Stripe por sí solo no confirma el pago.' : 'Para ver tu pedido usa el botón «Ver estado de mi pedido» del correo de confirmación.');
+  regreso ? 'Termina la compra en la pestaña donde la iniciaste. El enlace por sí solo no confirma el pago.' : 'Para ver tu pedido usa el botón «Ver estado de mi pedido» del correo de confirmación.');
 else cargar();
 }
 </script>

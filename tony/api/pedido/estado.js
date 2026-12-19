@@ -2,6 +2,7 @@ import { ErrorHttp, json, leerJson, manejar, origenPermitido, ipDe } from '../_l
 import { ipHash, limitar } from '../_lib/seguridad.js';
 import { leerPedido } from '../_lib/tienda.js';
 import { conciliarMX, mismoComprador } from '../_lib/compra-mx.js';
+import { conciliarPayPal } from '../_lib/compra-paypal.js';
 import { enMexico } from '../_lib/tarifa.js';
 import { vistaComprador } from '../_lib/envio.js';
 
@@ -15,7 +16,8 @@ export const POST = manejar(async request => {
   const datos = await leerJson(request, 1024);
   let registro = await leerPedido(datos.f, datos.t);
   if (datos.v && registro.pedido.moneda === 'mxn' && registro.pedido.estado === 'pendiente_pago') {
-    await conciliarMX(registro.pedido.id, { request, v: datos.v });
+    const conciliar = registro.pedido.pasarela === 'paypal' ? conciliarPayPal : conciliarMX;
+    await conciliar(registro.pedido.id, { request, v: datos.v });
     registro = await leerPedido(datos.f, datos.t);
   }
   const vista = vistaComprador(registro);

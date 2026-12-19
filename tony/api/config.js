@@ -2,7 +2,7 @@ import { json, cors, preflight } from './_lib/http.js';
 import { fechaDrop, merchAbierta } from './_lib/seguridad.js';
 
 import { faltantesCompra } from './_lib/tienda.js';
-import { pasarela } from './_lib/stripe.js';
+import { pasarelaTienda as pasarela } from './_lib/paypal.js';
 
 export const OPTIONS = preflight;
 

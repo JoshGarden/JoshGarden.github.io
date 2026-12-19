@@ -3,7 +3,8 @@ import { cookieCompra } from '../_lib/compra-mx.js';
 import { ErrorHttp, json, leerJson, manejar, origenPermitido, ipDe, baseDe } from '../_lib/http.js';
 import { esPreview, exigirTienda, ipHash, limitar, redactar } from '../_lib/seguridad.js';
 import { crearPedido, esPublico, faltantesCompra, liberarPedido, validarCliente } from '../_lib/tienda.js';
-import { crearSesionCheckout, pasarela } from '../_lib/stripe.js';
+import { crearSesionCheckout } from '../_lib/stripe.js';
+import { pasarelaTienda as pasarela, crearOrdenPayPal, firmaPayPal } from '../_lib/paypal.js';
 import { q } from '../_lib/db.js';
 
 /*
@@ -23,6 +24,10 @@ export const POST = manejar(async request => {
   if (faltan.length) {
     console.error('[pedido] tienda no lista:', faltan.join(', '));
     throw new ErrorHttp(503, 'tienda_no_lista', 'La tienda todavía no puede recibir pedidos', preview ? { faltan } : undefined);
+  }
+  const paypal = p.proveedor === 'paypal';
+  if (paypal !== (datos.proveedor === 'paypal') || (paypal && (!p.disponible || invitacion))) {
+    throw new ErrorHttp(409, 'cambio_pasarela', 'Actualiza la tienda antes de continuar.');
   }
   // Las compras sandbox solo usan el buzón interno autorizado por el webhook.
   if (invitacion === 'prueba') {
@@ -44,12 +49,19 @@ export const POST = manejar(async request => {
     return json({ ok: true, folio: pedido.folio, token, pagar_url: null, aviso: 'pasarela_no_configurada' }, 201);
   }
   try {
+    if (paypal) {
+      const s = await crearOrdenPayPal({pedido,lineas});
+      await q("update pedidos set pasarela='paypal', pasarela_sesion=$2, pasarela_url=$3, actualizado=now() where id=$1",
+        [pedido.id,s.id,s.url]);
+      return json({ok:true, folio:pedido.folio, token, paypal:s.id, v:firmaPayPal(pedido), pagar_url:s.url},
+        201, {'set-cookie':cookieCompra(pedido)});
+    }
     const sesion = await crearSesionCheckout({ pedido, lineas, base: baseDe(request), anticipado: invitacion === 'real' });
     await q(`update pedidos set pasarela = 'stripe', pasarela_sesion = $2, pasarela_url = $3, actualizado = now() where id = $1`,
       [pedido.id, sesion.id, sesion.url]);
     return json({ ok: true, folio: pedido.folio, token, pagar_url: sesion.url }, 201, { 'set-cookie': cookieCompra(pedido) });
   } catch (e) {
-    console.error('[stripe]', pedido.folio, redactar(e.message));
+    console.error(paypal ? '[paypal]' : '[stripe]', pedido.folio, redactar(e.message));
     await liberarPedido(pedido.id, 'cancelado');
     throw new ErrorHttp(502, 'pasarela_error', 'No pudimos iniciar el pago. Tu carrito sigue intacto; intenta de nuevo.');
   }

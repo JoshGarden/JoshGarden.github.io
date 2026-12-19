@@ -45,7 +45,7 @@ export function vistaComprador({ pedido: p, lineas }) {
   const d = p.direccion || {};
   return {
     folio: p.folio, modo: p.modo, moneda: p.moneda, creado: p.creado,
-    pago: { estado: p.estado, texto: PAGO[p.estado]?.texto || p.estado, detalle: PAGO[p.estado]?.detalle || '', pagado_en: p.pagado_en },
+    pago: { estado: p.estado, texto: PAGO[p.estado]?.texto || p.estado, detalle: (PAGO[p.estado]?.detalle || '').replace('Stripe',p.pasarela === 'paypal' ? 'PayPal' : 'Stripe'), pagado_en: p.pagado_en },
     envio: pagado ? {
       estado: etapa, texto: ENVIO[etapa], registro,
       aviso_envio: etapa === 'pendiente' || etapa === 'preparando' ? avisoEnvio(p.modo) : null,

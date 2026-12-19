@@ -48,7 +48,7 @@ export function autorizacionValida(p, lineas, s) {
 export async function conciliarMX(id, retorno = null) {
   const resultado = await tx(async c => {
     const p = (await c.query("select * from pedidos where id=$1 for update", [id])).rows[0];
-    if (!p || p.moneda !== 'mxn' || p.estado !== 'pendiente_pago' ||
+    if (!p || p.pasarela === 'paypal' || p.moneda !== 'mxn' || p.estado !== 'pendiente_pago' ||
         p.modo !== pasarela().modo || !p.pasarela_sesion) return 'sin_cambio';
     if (retorno && (!mismoComprador(p, retorno.request) || !igual(retorno.v, firmaRegreso(p)))) {
       throw new ErrorHttp(403, 'navegador', 'Termina el pago en el navegador donde iniciaste la compra.');

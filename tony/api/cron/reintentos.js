@@ -1,3 +1,4 @@
+import { conciliarPayPal } from '../_lib/compra-paypal.js';
 import { conciliarMX } from '../_lib/compra-mx.js';
 import { json } from '../_lib/http.js';
 import { q } from '../_lib/db.js';
@@ -32,7 +33,7 @@ export async function GET(request) {
   // solo una sesión «expired» y sin pago devuelve las piezas. Si Stripe no responde, el pedido sigue apartado.
   const conSesion = await q(
     `select id, pasarela_sesion, modo, moneda, requiere_revision from pedidos
-      where estado = 'pendiente_pago' and pasarela_sesion is not null and modo = $1 and
+      where estado = 'pendiente_pago' and pasarela_sesion is not null and pasarela is distinct from 'paypal' and modo = $1 and
       ((moneda = 'mxn' and reserva_expira < now() + interval '25 minutes') or
        (moneda <> 'mxn' and reserva_expira < now() - interval '1 hour'))
       order by reserva_expira limit 25`, [pasarela().modo],
@@ -71,6 +72,15 @@ export async function GET(request) {
     }
   }
 
+  const pp = await q(`select id from pedidos where pasarela='paypal' and estado='pendiente_pago'
+    and (pasarela_pago is not null or reserva_expira < now()) order by actualizado limit 25`);
+  for (const {id} of pp.rows) {
+    try {
+      const resultado = await conciliarPayPal(id);
+      contar(resumen.conciliacion, 'paypal_' + resultado);
+      if (resultado === 'liberado') resumen.liberados++;
+    } catch { contar(resumen.conciliacion, 'paypal_error'); }
+  }
   const subs = await q(
     `select id, email from suscriptores
       where correo_intentos between 1 and 5
@@ -84,7 +94,7 @@ export async function GET(request) {
 
   const peds = await q(
     `select id, email from pedidos
-      where estado = 'pagado' and requiere_revision is null and pagado_en is not null and pasarela = 'stripe' and correo_intentos < 6
+      where estado = 'pagado' and requiere_revision is null and pagado_en is not null and pasarela in ('stripe','paypal') and correo_intentos < 6
         and (correo_estado in ('pendiente','fallido') or (correo_estado = 'enviando' and correo_reclamado < now() - interval '10 minutes'))
       order by pagado_en limit 25`,
   );

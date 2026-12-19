@@ -168,12 +168,13 @@ const nombrePais = c => { try { return new Intl.DisplayNames(['es'], { type: 're
 const fechaCdmx = d => new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(d)).replace(/\s/g, ' ');
 
 /**
- * Confirmación de pago. Solo se construye para pedidos que Stripe confirmó y que cuadraron (webhook o cron con el mismo
+ * Confirmación de pago. Solo se construye para pedidos que la pasarela confirmó y que cuadraron (webhook o cron con el mismo
  * reclamo e idempotencia). El enlace al estado se vuelve a firmar en cada intento: nunca se guarda el token en claro.
  * No promete avisos de envío: el estado de preparación y la guía se consultan en el enlace cuando se registran.
  */
 export function correoPedidoPagado(pedido, lineas) {
   const enlace = enlacePedido(pedido);
+  const proveedor = pedido.pasarela === 'paypal' ? 'PayPal' : 'Stripe';
   const m = c => dinero(c, pedido.moneda);
   const simulado = pedido.modo === 'prueba';
   const plazo = avisoEnvio(pedido.modo);
@@ -191,12 +192,12 @@ export function correoPedidoPagado(pedido, lineas) {
   const prueba = simulado
     ? `<tr><td class="pad" style="padding:0 40px 18px"><p style="margin:0;padding:10px 12px;border:1px dashed ${C.crema};font-family:${TEXTO};font-size:13px;line-height:18px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${C.crema};text-align:center">Modo prueba · no se realizó ningún cobro real</p></td></tr>` : '';
 
-  const html = documento(asunto, `${simulado ? 'Simulación sin cobro ni envío.' : 'Stripe confirmó tu pago.'} Pedido ${pedido.folio}: ${piezas} ${piezas === 1 ? 'pieza' : 'piezas'}, total ${m(pedido.total_centavos)}.`, `
+  const html = documento(asunto, `${simulado ? 'Simulación sin cobro ni envío.' : proveedor + ' confirmó tu pago.'} Pedido ${pedido.folio}: ${piezas} ${piezas === 1 ? 'pieza' : 'piezas'}, total ${m(pedido.total_centavos)}.`, `
 <tr><td align="center" style="padding:30px 20px 6px"><a href="${esc(SITIO_OFICIAL_CORREO)}" target="_blank" style="text-decoration:none"><img src="${imagenes()}/assets/correo/logo.jpg" width="240" alt="TONY AGUIRRE" style="display:block;width:240px;max-width:60%;height:auto;border:0;font-family:${TITULAR};font-size:30px;line-height:36px;font-weight:700;letter-spacing:.06em;color:${C.rojo}"></a></td></tr>
 <tr><td class="pad" align="center" style="padding:14px 40px 0;font-family:${TITULAR};font-size:13px;line-height:16px;font-weight:600;letter-spacing:.32em;text-transform:uppercase;color:${C.crema}">Pedido ${esc(pedido.folio)}</td></tr>
 <tr><td class="pad" align="center" style="padding:12px 40px 0"><h1 class="h1" style="margin:0;font-family:${TITULAR};font-size:46px;line-height:48px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:${C.blanco}">Pago <span style="color:${C.rojo}">recibido</span></h1></td></tr>
 <tr><td class="pad" align="center" style="padding:16px 40px 24px;font-family:${TEXTO};font-size:17px;line-height:26px;font-weight:500;color:${C.crema}">
-  Gracias, ${esc(pedido.nombre)}. Stripe confirmó tu pago${pagado ? ` el ${esc(pagado)} (hora CDMX)` : ''}.
+  Gracias, ${esc(pedido.nombre)}. ${proveedor} confirmó tu pago${pagado ? ` el ${esc(pagado)} (hora CDMX)` : ''}.
 </td></tr>
 ${prueba}
 <tr><td class="pad" style="padding:0 40px 26px">
@@ -230,7 +231,7 @@ ${prueba}
     `TONY AGUIRRE · PEDIDO ${pedido.folio}`, '',
     'PAGO RECIBIDO', '',
     ...(pedido.modo === 'prueba' ? ['MODO PRUEBA: no se realizó ningún cobro real.', ''] : []),
-    `Gracias, ${pedido.nombre}. Stripe confirmó tu pago${pagado ? ` el ${pagado} (hora CDMX)` : ''}.`, '',
+    `Gracias, ${pedido.nombre}. ${proveedor} confirmó tu pago${pagado ? ` el ${pagado} (hora CDMX)` : ''}.`, '',
     ...lineas.map(l => `- ${l.producto_nombre} · Talla ${l.talla} · ${l.cantidad} × ${m(l.precio_unitario_centavos)} = ${m(l.importe_centavos)}`),
     '', `Subtotal: ${m(pedido.subtotal_centavos)}`, `Envío${pedido.moneda === 'mxn' ? ' obligatorio' : ''}: ${m(pedido.envio_centavos)}`, `Total: ${m(pedido.total_centavos)}`, '',
     '¿Cuándo se envía?', plazo, '',
