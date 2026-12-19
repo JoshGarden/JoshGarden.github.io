@@ -34,6 +34,18 @@
       const abierto = c.merch === 'abierta' && ahora >= objetivo;
       abierta = abierto && c.venta === true;
       const soloCatalogo = abierto && c.venta === false && explorar;
+      if (abierto && c.soldout === true) {
+        abierta = false;
+        if (explorar) { explorar.hidden = true; explorar.removeAttribute('href'); }
+        enlace.hidden = true;
+        enlace.removeAttribute('href');
+        lista.hidden = false;
+        box.hidden = true;
+        titulo.textContent = 'Sold out';
+        fecha.textContent = 'Gracias. El drop se agotó. Déjanos tu correo para el próximo.';
+        timer = setTimeout(consultar, 60000);
+        return;
+      }
       if (explorar) {
         explorar.hidden = !soloCatalogo;
         if (soloCatalogo) explorar.href = destino;
