@@ -1,7 +1,7 @@
 import { ErrorHttp, json, manejar } from '../_lib/http.js';
 import { esAdmin, merchAbierta } from '../_lib/seguridad.js';
 import { ajustesTienda, faltantesCompra, retirado } from '../_lib/tienda.js';
-import { pasarela } from '../_lib/stripe.js';
+import { pasarelaTienda as pasarela } from '../_lib/paypal.js';
 import { q } from '../_lib/db.js';
 
 /*
@@ -24,7 +24,7 @@ export const GET = manejar(async request => {
   if (!migracion) faltan.push('migración db/migracion-2026-12-17-envio.sql');
   return json({
     ok: true, lista_para_publico: faltan.length === 0, faltan,
-    merch: merchAbierta() ? 'abierta' : 'cerrada', modo_pago: p.modo, pago_disponible: p.disponible,
+    merch: merchAbierta() ? 'abierta' : 'cerrada', modo_pago: p.modo, pago_disponible: p.disponible, proveedor: p.proveedor || 'stripe',
     moneda: ajustes?.moneda ?? null, envio_centavos: ajustes?.envio_centavos ?? null, paises_envio: ajustes?.paises_envio ?? null,
     variantes: variantes.map(v => ({ id: v.id, stock: retirado(v.producto_id) ? 0 : v.stock, retirado: retirado(v.producto_id), precio_centavos: v.precio_centavos })),
     migracion_envio: migracion,

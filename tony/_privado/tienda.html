@@ -107,6 +107,9 @@
   .campo input[aria-invalid="true"]{border-color:#ff6b6b}
   .campo .err{font-size:12px;color:#ff6b6b;min-height:0}
   .dos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .pp-campo{height:48px;background:white;margin:4px 0 12px;padding:0 8px}
+  #ppTarjeta{border:0;min-width:0;font-size:15px;line-height:1.4}
+  #ppTarjeta legend{font-weight:700;margin-bottom:8px}
   .letra{font-size:12px;color:rgba(244,235,221,.75);line-height:1.4}
 
   @media (max-width:900px){ .grid{grid-template-columns:repeat(2,minmax(0,1fr))} }
@@ -181,6 +184,27 @@
       <div class="campo"><label for="c-pais">País</label><select id="c-pais" name="pais" autocomplete="country" required><option value="MX">México</option></select><span class="err" id="e-pais"></span></div>
       <div class="campo"><label for="c-referencias">Referencias (opcional)</label><input id="c-referencias" name="referencias" maxlength="200"><span class="err" id="e-referencias"></span></div>
       <p class="aviso-real" id="avisoReal" hidden></p>
+      <fieldset id="ppTarjeta" hidden>
+        <legend>Tarjeta de México · PayPal</legend>
+        <p id="ppEstado" role="status">Conectando con PayPal…</p>
+        <div id="ppCampos" hidden>
+          Nombre del titular<div class="pp-campo" id="ppNombre"></div>
+          Número de tarjeta<div class="pp-campo" id="ppNumero"></div>
+          <div class="dos">
+            <div>Vencimiento<div class="pp-campo" id="ppFecha"></div></div>
+            <div>Código de seguridad<div class="pp-campo" id="ppCodigo"></div></div>
+          </div>
+          <label><input type="checkbox" id="ppDireccion"> Mi dirección de facturación es la misma que la de envío.</label>
+          <div id="ppOtra">
+            <p>Facturación en México</p>
+            <div class="campo"><label for="ppCalle">Calle y número</label><input id="ppCalle" autocomplete="billing address-line1"></div>
+            <div class="campo"><label for="ppColonia">Colonia</label><input id="ppColonia" autocomplete="billing address-line2"></div>
+            <div class="campo"><label for="ppCiudad">Ciudad</label><input id="ppCiudad" autocomplete="billing address-level2"></div>
+            <div class="campo"><label for="ppEntidad">Estado</label><input id="ppEntidad" autocomplete="billing address-level1"></div>
+            <div class="campo"><label for="ppCp">Código postal de México</label><input id="ppCp" inputmode="numeric" maxlength="5" autocomplete="billing postal-code"></div>
+          </div>
+        </div>
+      </fieldset>
       <button class="btn full" id="pagar" type="submit">Continuar al pago</button>
       <p class="nota" id="notaPago" role="status"></p>
       <p id="pieCompra" class="letra">El pago se procesa en Stripe. Tu pedido solo se marca como pagado cuando Stripe nos lo confirma.</p>
@@ -318,8 +342,11 @@ function pintarCatalogo() {
  * (las anteriores se cancelan o se descartan), y el botón de pago queda deshabilitado mientras se calcula
  * o si la cotización falló: nunca se puede pagar con un total viejo. */
 let solicitud = 0, controlador = null, calculando = false;
+let enviarTarjeta, clientePP, ordenPP, cargandoPP = false, pagandoPP = false;
+let errorPP = '';
+const conTarjetaPP = () => catalogo?.paypal?.metodo === 'tarjeta';
 function bloquearPago() {
-  const p = cotizacion?.problemas?.length;
+  const p = cotizacion?.problemas?.length || pagandoPP || (conTarjetaPP() && !enviarTarjeta);
   $('pagar').disabled = calculando || !cotizacion || Boolean(p) || (catalogo?.modo === 'real' && !catalogo?.cobertura_definida) || catalogo?.compra_disponible === false;
   $('carritoCuerpo').setAttribute('aria-busy', String(calculando));
 }
@@ -408,7 +435,12 @@ function pintarCarrito() {
   real.hidden = false;
   real.textContent = (accesoReal() ? 'Compra real. ' : '') + 'Productos ' + dinero(c.subtotal_centavos)
     + ' + envío obligatorio ' + dinero(c.envio_centavos) + ' = total ' + dinero(c.total_centavos)
-    + '. Usa una tarjeta emitida y facturada en México. Mantén abierta esta pestaña hasta que Stripe te devuelva a la tienda.';
+    + '. Usa una tarjeta emitida y facturada en México. Mantén esta pestaña abierta hasta que se confirme el pago.';
+  if (conTarjetaPP()) {
+    $('pagar').textContent = 'Pagar ' + dinero(c.total_centavos) + ' con tarjeta';
+    $('pieCompra').textContent = 'PayPal procesa la tarjeta. El pedido se confirma cuando recibimos el pago.';
+    if ($('carrito').open) iniciarTarjeta();
+  }
   const avisosPago = [c.aviso_envio && 'plazoEnvio', !real.hidden && 'avisoReal'].filter(Boolean);
   if (avisosPago.length) $('pagar').setAttribute('aria-describedby', avisosPago.join(' '));
   else $('pagar').removeAttribute('aria-describedby');
@@ -421,6 +453,55 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 dlg.addEventListener('close', () => $('abrirCarrito').focus());
 
 /* ---------- checkout ---------- */
+async function iniciarTarjeta() {
+  if (enviarTarjeta || cargandoPP) return;
+  cargandoPP = true;
+  $('ppTarjeta').hidden = false;
+  const fallo = () => {
+    $('notaPago').textContent = errorPP || 'No se pudo confirmar la tarjeta. Revisa los datos antes de volver a intentar.';
+    pagandoPP = false;
+    bloquearPago();
+  };
+  try {
+    const {prepararTarjeta} = await import('/paypal-tarjeta.js');
+    enviarTarjeta = await prepararTarjeta({
+      cliente:catalogo.paypal.cliente, fallo,
+      crear: async () => {
+        if (!pagandoPP || !clientePP) throw Error('Falta confirmar la compra');
+        const {r,d} = await api('/api/tienda/pedido',{method:'POST',body:JSON.stringify(clientePP)});
+        if (r.status !== 201 || !d.paypal || !d.v || !d.token) {
+          errorPP = d.mensaje || 'No se pudo iniciar el pago. Revisa tus datos e intenta de nuevo.';
+          for (const [k,m] of Object.entries(d.errores || {})) {
+            if ($('e-' + k)) $('e-' + k).textContent = m;
+            $('c-' + k)?.setAttribute('aria-invalid','true');
+          }
+          if (r.status === 409) await actualizar();
+          throw Error('Orden no disponible');
+        }
+        sessionStorage.setItem('tony-pedido:' + d.folio,d.token);
+        sessionStorage.setItem('tony-pedido:' + d.folio + ':v',d.v);
+        ordenPP = d;
+        return d.paypal;
+      },
+      completar: id => {
+        if (!ordenPP || ordenPP.paypal !== id) return fallo();
+        $('notaPago').textContent = 'Verificando el pago con PayPal…';
+        // Si la tarjeta se rechaza, el cliente conserva la selección original.
+        try { sessionStorage.setItem('tony-pedido:' + ordenPP.folio + ':carrito', JSON.stringify(clientePP.lineas)); } catch {}
+        location.href = '/mi-pedido?f=' + encodeURIComponent(ordenPP.folio) + '&regreso=1';
+      }
+    });
+    $('ppDireccion').addEventListener('change',()=>{ $('ppOtra').hidden = $('ppDireccion').checked; });
+    $('ppCampos').hidden = false;
+    $('ppEstado').textContent = '';
+  } catch {
+    $('ppEstado').textContent = 'PayPal no pudo abrir el formulario de tarjeta. Actualiza la página para reintentar.';
+  } finally {
+    cargandoPP = false;
+    bloquearPago();
+  }
+}
+
 $('checkout').addEventListener('submit', async e => {
   e.preventDefault();
   if (calculando || !cotizacion || $('pagar').disabled || cotizacion.problemas?.length) return; // nunca pagar con un total sin confirmar
@@ -436,6 +517,27 @@ $('checkout').addEventListener('submit', async e => {
   const cliente = { nombre: val('nombre'), email: val('email'), telefono: val('telefono'),
     direccion: { calle: val('calle'), colonia: val('colonia'), cp: val('cp'), ciudad: val('ciudad'), estado: val('estado'), pais: val('pais'), referencias: val('referencias') } };
   const btn = $('pagar'), nota = $('notaPago');
+  if (conTarjetaPP()) {
+    if (!$('checkout').reportValidity()) return;
+    errorPP = '';
+    ordenPP = null;
+    const fac = $('ppDireccion').checked ? cliente.direccion : {
+      calle:$('ppCalle').value.trim(), colonia:$('ppColonia').value.trim(), ciudad:$('ppCiudad').value.trim(),
+      estado:$('ppEntidad').value.trim(), cp:$('ppCp').value.trim(), pais:'MX'
+    };
+    if (!fac.calle || !fac.colonia || !fac.ciudad || !fac.estado || !/^\d{5}$/.test(fac.cp)) {
+      nota.textContent = 'Completa tu dirección de facturación en México.'; return;
+    }
+    clientePP = {cliente, facturacion:fac, proveedor:'paypal', lineas:carrito.map(l=>({...l}))};
+    pagandoPP = true; bloquearPago();
+    nota.textContent = 'Verificando tu tarjeta con PayPal…';
+    try { await enviarTarjeta(fac); }
+    catch {
+      pagandoPP = false; bloquearPago();
+      nota.textContent = errorPP || 'No se pudo confirmar el pago. Revisa los datos de envío, facturación y tarjeta.';
+    }
+    return;
+  }
   btn.disabled = true; nota.className = 'nota'; nota.textContent = 'Preparando tu pedido…';
   try {
     const { r, d } = await api('/api/tienda/pedido', { method: 'POST', body: JSON.stringify({ lineas: carrito, cliente }) });

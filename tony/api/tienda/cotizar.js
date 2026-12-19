@@ -1,7 +1,7 @@
 import { ErrorHttp, json, leerJson, manejar, origenPermitido, ipDe } from '../_lib/http.js';
 import { exigirTienda, ipHash, limitar } from '../_lib/seguridad.js';
 import { cotizar } from '../_lib/tienda.js';
-import { pasarela } from '../_lib/stripe.js';
+import { pasarelaTienda as pasarela } from '../_lib/paypal.js';
 
 export const POST = manejar(async request => {
   exigirTienda(request);
