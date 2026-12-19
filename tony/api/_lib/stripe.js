@@ -5,9 +5,24 @@ import { avisoEnvio } from './plazo.js';
 
 /*
  * Stripe Checkout por REST (sin SDK).
- * Claves live (sk_live_/rk_live_) quedan bloqueadas salvo PAGOS_REALES=1: la tienda corre en modo prueba.
+ * El selector de producción elige un solo comercio. Nunca se usa la clave del
+ * anterior como respaldo si falta la clave o la firma de la nueva cuenta.
  */
+export const cuentaTonyMX = () => process.env.PAGOS_REALES === 'tony-mx';
+export const firmaWebhookActiva = () => cuentaTonyMX()
+  ? process.env.TONY_STRIPE_FIRMA?.trim() : process.env.STRIPE_WEBHOOK_SECRET;
+
 export function pasarela() {
+  if (cuentaTonyMX()) {
+    const clave = process.env.TONY_STRIPE_CLAVE?.trim();
+    if (process.env.VERCEL_ENV !== 'production') {
+      return { disponible:false, modo:'real', motivo:'entorno_no_productivo' };
+    }
+    if (!/^rk_live_[A-Za-z0-9]+$/.test(clave || '') || !/^whsec_[A-Za-z0-9]+$/.test(firmaWebhookActiva() || '')) {
+      return { disponible:false, modo:'real', motivo:'stripe_no_configurado' };
+    }
+    return { disponible:true, modo:'real', clave };
+  }
   const clave = process.env.STRIPE_SECRET_KEY;
   if (!clave) return { disponible: false, modo: 'prueba', motivo: 'sin_clave' };
   const live = /^(sk|rk)_live_/.test(clave);

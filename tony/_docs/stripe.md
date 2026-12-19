@@ -35,6 +35,21 @@ La primera lectura del catálogo en producción activa la tarifa bajo bloqueo tr
 - Después de cambiarlas, volver a desplegar: `vercel deploy --prod` desde `tony/`.
 - Si alguna llave se pegó en un chat o archivo, hay que rotarla.
 
+### Cuenta alternativa en producción
+
+El valor `tony-mx` de `PAGOS_REALES` selecciona exclusivamente la pareja de secretos de producción
+`TONY_STRIPE_CLAVE` y `TONY_STRIPE_FIRMA`. Conservar las variables anteriores y el destino anterior para los
+pedidos históricos. La clave nueva debe ser restringida. Requiere escritura en Checkout Sessions y Payment
+Intents, y lectura en Payment Methods y Charges and Refunds. No necesita permisos sobre transferencias.
+Registrar los cuatro eventos de la sección 2 en `https://tonyaguirre.com.mx/api/pagos/stripe-mx`.
+Esta ruta verifica la firma nueva, la identificación de la tienda y la sesión de un pedido real de Tony
+antes de registrar cualquier evento. El modo de pruebas mantiene su propia firma y destino.
+
+Antes de activar, verificar en el Dashboard que los pagos estén activos y que el calendario de transferencias al banco
+sea manual. El calendario se aplica a toda la cuenta y es independiente de la captura de tarjeta. Para pausar nuevas
+compras, cambiar `PAGOS_REALES` a `0` y volver a desplegar. Antes de cambiar de comercio, conciliar las sesiones
+abiertas y revisar las autorizaciones pendientes en el comercio de origen.
+
 ## Prueba sin dinero real
 
 - Usar exclusivamente el entorno de pruebas de Tony Aguirre Merch. La llave de la integración necesita escritura en Checkout Sessions y Payment Intents para capturar y cancelar.

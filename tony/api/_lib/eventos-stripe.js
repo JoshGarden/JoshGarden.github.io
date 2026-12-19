@@ -1,6 +1,7 @@
 import { json } from './http.js';
 import { q, tx } from './db.js';
 import { verificarFirma } from './stripe.js';
+import { POLITICA } from './tarifa.js';
 import { lineasDe, liberarPorPasarela, marcarPagado } from './tienda.js';
 import { procesarCorreo, puedeEnviarA } from './correo.js';
 import { correoPedidoPagado } from './plantillas.js';
@@ -17,7 +18,7 @@ const PAGO = new Set(['checkout.session.completed', 'checkout.session.async_paym
 const FIN = new Set(['checkout.session.expired', 'checkout.session.async_payment_failed']);
 
 // La ruta fija la clave y el entorno. Ningún campo del evento elige el secreto.
-export async function recibirStripe(request, { secreto, sandbox = false }) {
+export async function recibirStripe(request, { secreto, sandbox = false, soloTonyMX = false }) {
   const cuerpo = await request.text();
   if (!verificarFirma(cuerpo, request.headers.get('stripe-signature'), secreto)) {
     return json({ ok: false, error: 'firma' }, 400);
@@ -36,6 +37,15 @@ export async function recibirStripe(request, { secreto, sandbox = false }) {
   const eventoId = sandbox ? 'sandbox:' + evento.id : evento.id;
   const posible = sesion.metadata?.pedido_id || sesion.client_reference_id;
   const pedidoId = typeof posible === 'string' && /^[0-9a-f-]{36}$/.test(posible) ? posible : null;
+  // En la cuenta compartida Stripe envía los avisos de todos sus comercios.
+  // Ignorar los ajenos antes de abrir la base o guardar datos de transacciones.
+  if (soloTonyMX && (process.env.VERCEL_ENV !== 'production' ||
+      evento.livemode !== true || sesion.livemode !== true ||
+      !pedidoId || sesion.metadata?.tienda !== 'tony_aguirre' ||
+      sesion.metadata?.politica !== POLITICA || sesion.metadata?.pedido_id !== pedidoId ||
+      sesion.client_reference_id !== pedidoId || (!PAGO.has(evento.type) && !FIN.has(evento.type)))) {
+    return json({ ok: true, resultado: 'ignorado' });
+  }
   // livemode del evento y de la sesión: TODOS los valores presentes deben coincidir con el modo del pedido.
   const livemode = [evento.livemode, sesion.livemode].filter(v => typeof v === 'boolean');
   // Solo datos de conciliación, sin datos personales del comprador.
@@ -47,6 +57,14 @@ export async function recibirStripe(request, { secreto, sandbox = false }) {
 
   try {
     const resultado = await tx(async c => {
+      if (soloTonyMX) {
+        const propio = await c.query(
+          `select id from pedidos where id = $1 and pasarela_sesion = $2 and modo = 'real'
+            and pasarela = 'stripe' and moneda = 'mxn' and folio = $3 for update`,
+          [pedidoId, sesion.id, sesion.metadata.folio],
+        );
+        if (!propio.rowCount) return 'ignorado';
+      }
       // Un aviso de pruebas nunca puede modificar un pedido real ni enviar mensajes a clientes.
       if (sandbox) {
         if (!pedidoId) return 'ignorado';

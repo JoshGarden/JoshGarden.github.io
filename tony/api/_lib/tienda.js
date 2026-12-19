@@ -4,6 +4,7 @@ import { ErrorHttp } from './http.js';
 import crypto from 'node:crypto';
 import { aleatorio, sha256, merchAbierta, pedidosClaveLista, tokenPedido, tokenPedidoValido } from './seguridad.js';
 import { configCorreo, normalizarEmail } from './correo.js';
+import { firmaWebhookActiva } from './stripe.js';
 import { avisoEnvio } from './plazo.js';
 
 export const MAX_POR_LINEA = 10;
@@ -148,11 +149,11 @@ export function faltantesCompra({ publico, pasarela, invitacion = null }) {
   if (pasarela.motivo === 'live_bloqueada') f.push('PAGOS_REALES');
   const paypal = pasarela.proveedor === 'paypal';
   if (paypal && (!pasarela.disponible || invitacion)) f.push('PayPal no disponible');
-  if (!paypal && pasarela.modo === 'real' && !process.env.STRIPE_WEBHOOK_SECRET) f.push('STRIPE_WEBHOOK_SECRET');
+  if (!paypal && pasarela.modo === 'real' && !firmaWebhookActiva()) f.push('STRIPE_WEBHOOK_SECRET');
   if (publico) {
     if (!paypal && !pasarela.disponible) f.push('STRIPE_SECRET_KEY');
     else if (pasarela.modo !== 'real') f.push(paypal ? 'PayPal de prueba' : 'STRIPE_SECRET_KEY live (hay una clave de prueba)');
-    if (!paypal && !process.env.STRIPE_WEBHOOK_SECRET && !f.includes('STRIPE_WEBHOOK_SECRET')) f.push('STRIPE_WEBHOOK_SECRET');
+    if (!paypal && !firmaWebhookActiva() && !f.includes('STRIPE_WEBHOOK_SECRET')) f.push('STRIPE_WEBHOOK_SECRET');
     const c = configCorreo();
     if (!c.activo || !c.remitente || !c.proveedor) f.push('correo (CORREO_ACTIVO, CORREO_REMITENTE y proveedor)');
     else if (c.soloA.length) f.push('CORREO_SOLO_A vacío (hoy restringe destinatarios)');
