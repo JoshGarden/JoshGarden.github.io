@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "",
+  "buildCommand": "node scripts/probar-nombre-stripe.mjs",
   "outputDirectory": ".",
   "functions": {
     "api/tienda/invitacion.js": { "includeFiles": "_privado/acceso.html" },
