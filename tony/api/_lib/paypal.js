@@ -1,5 +1,5 @@
 // PayPal Orders v2. Las credenciales viven en el servidor. El comercio se fija
-// por ID de vendedor tanto al crear como antes de capturar la orden.
+// por ID de vendedor y, en producción, también por el correo de la cuenta elegida.
 import { importesValidos } from './tarifa.js';
 import { pasarela } from './stripe.js';
 import { hmac } from './seguridad.js';
@@ -8,6 +8,17 @@ import { avisoEnvio } from './plazo.js';
 
 const modo = () => process.env.VERCEL_ENV === 'production' ? 'real' : 'prueba';
 const vendedor = () => (process.env.TONY_PAYPAL_COMERCIO || '').trim();
+const receptor = () => (process.env.TONY_PAYPAL_RECEPTOR || '').trim().toLowerCase();
+function receptorValido() {
+  return (!receptor() && modo() === 'prueba') ||
+    (receptor().length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(receptor()));
+}
+function esNuestroComercio(payee) {
+  if (!receptorValido() || !vendedor() || payee?.merchant_id !== vendedor()) return false;
+  // PayPal puede omitir el correo en una consulta. El ID debe coincidir siempre.
+  return !receptor() || payee.email_address == null ||
+    (typeof payee.email_address === 'string' && payee.email_address.trim().toLowerCase() === receptor());
+}
 const hostApi = () => modo() === 'real' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
 const soloServidor = () => modo() === 'prueba' || process.env.TONY_PAYPAL_FACTURACION === 'servidor-mx';
 const formatoID = /^[A-Z0-9]{10,32}$/;
@@ -17,7 +28,7 @@ export function pasarelaTienda() {
   const activar = process.env.TONY_PAYPAL_ACTIVO;
   if (!activar || activar === '0') return pasarela();
   const metodo = 'tarjeta';
-  const lista = activar === modo() && soloServidor() && /^[A-Z0-9]{13}$/.test(vendedor()) &&
+  const lista = activar === modo() && soloServidor() && receptorValido() && /^[A-Z0-9]{13}$/.test(vendedor()) &&
     Boolean(process.env.TONY_PAYPAL_CLIENT_ID?.trim() && process.env.TONY_PAYPAL_SECRETO?.trim());
   return { proveedor:'paypal', modo:modo(), metodo, disponible:lista,
     motivo:lista ? null : 'paypal_no_configurado' };
@@ -56,7 +67,8 @@ export function detallePayPal(p, lineas) {
   if (!importesValidos(p,lineas) || p.modo !== modo()) throw new Error('Pedido fuera de tarifa o entorno');
   const d = p.direccion;
   return { intent:'CAPTURE', purchase_units:[{
-    reference_id:p.id, custom_id:p.id, invoice_id:p.folio, payee:{merchant_id:vendedor()},
+    reference_id:p.id, custom_id:p.id, invoice_id:p.folio,
+    payee:{merchant_id:vendedor(), ...(receptor() ? {email_address:receptor()} : {})},
     description:('Tony Aguirre · ' + p.folio + ' · ' + avisoEnvio(p.modo).split('.')[0]).slice(0,127),
     amount:{...mxn(p.total_centavos), breakdown:{item_total:mxn(p.subtotal_centavos), shipping:mxn(p.envio_centavos)}},
     items:lineas.map(l=>({name:l.producto_nombre + ' · Talla ' + l.talla, sku:l.variante_id,
@@ -86,7 +98,7 @@ export function ordenCorrecta(p, lineas, s) {
       s.purchase_units?.length !== 1) return false;
   const u = s.purchase_units[0], b = u?.amount?.breakdown, dir = u?.shipping?.address;
   return Boolean(u && u.reference_id === p.id && u.custom_id === p.id && u.invoice_id === p.folio &&
-    vendedor() && u.payee?.merchant_id === vendedor() && dir?.country_code === 'MX' &&
+    esNuestroComercio(u.payee) && dir?.country_code === 'MX' &&
     dir.postal_code === p.direccion.cp && monto(u.amount,p.total_centavos) &&
     monto(b?.item_total,p.subtotal_centavos) && monto(b?.shipping,p.envio_centavos) &&
     Object.entries(b).every(([k,v])=>['item_total','shipping'].includes(k) || monto(v,0)) &&

@@ -12,7 +12,32 @@ function preparar(t) {
   const anterior = {...process.env};
   t.after(()=>{process.env=anterior;});
   Object.assign(process.env,config);
+  delete process.env.TONY_PAYPAL_RECEPTOR;
 }
+
+test('en producción PayPal recibe el correo y el ID del comercio elegidos por el servidor',t=>{
+  preparar(t);
+  Object.assign(process.env,{VERCEL_ENV:'production',TONY_PAYPAL_ACTIVO:'real',TONY_PAYPAL_FACTURACION:'servidor-mx'});
+  assert.equal(pasarelaTienda().disponible,false);
+  process.env.TONY_PAYPAL_RECEPTOR='faltan-datos';
+  assert.equal(pasarelaTienda().disponible,false);
+  process.env.TONY_PAYPAL_RECEPTOR='  TIENDA@example.invalid ';
+  assert.equal(pasarelaTienda().disponible,true);
+  const pedido={...p,modo:'real',payee:{email_address:'otro@example.invalid'}};
+  const s={...detallePayPal(pedido,[linea]),id:p.pasarela_sesion};
+  const destinatario=s.purchase_units[0].payee;
+  assert.deepEqual(destinatario,{merchant_id:config.TONY_PAYPAL_COMERCIO,email_address:'tienda@example.invalid'});
+  assert.equal(ordenCorrecta(pedido,[linea],s),true);
+  assert.equal(JSON.stringify(pasarelaTienda()).includes('tienda@example.invalid'),false);
+  destinatario.email_address='otro@example.invalid';
+  assert.equal(ordenCorrecta(pedido,[linea],s),false);
+  delete destinatario.email_address;
+  assert.equal(ordenCorrecta(pedido,[linea],s),true);
+  destinatario.merchant_id='OTROVENDEDOR1';
+  assert.equal(ordenCorrecta(pedido,[linea],s),false);
+  destinatario.email_address='tienda@example.invalid';
+  assert.equal(ordenCorrecta(pedido,[linea],s),false);
+});
 
 test('PayPal nunca activa el sandbox en producción ni cobra en preview',t=>{
   preparar(t);
