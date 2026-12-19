@@ -394,6 +394,8 @@ try {
     const s = stripe.sesiones.at(-1).f;
     assert.equal(stripe.sesiones.at(-1).version, '2026-11-18.endive');
     assert.deepEqual([...s].filter(([k]) => k.includes('payment_method_types')), [['allowed_payment_method_types[0]', 'card']]);
+    assert.equal(s.get('branding_settings[display_name]'), 'Tony Aguirre');
+    assert.equal(s.has('payment_intent_data[statement_descriptor]'), false);
     assert.equal(s.get('adaptive_pricing[enabled]'), 'false');
     assert.equal(s.get('shipping_options[0][shipping_rate_data][fixed_amount][currency]'), 'mxn');
     ok('Checkout solicita solo tarjeta con la versión de Stripe verificada en la tienda');

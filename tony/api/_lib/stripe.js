@@ -86,6 +86,8 @@ export async function crearSesionCheckout({ pedido, lineas, base, anticipado = f
     automatic_tax: { enabled: false },
     allow_promotion_codes: false,
     locale: 'es',
+    // Solo identifica esta tienda en Checkout. El titular fiscal se acredita en Stripe.
+    branding_settings: { display_name: 'Tony Aguirre' },
     custom_text: { submit: { message: 'Compra, tarjeta, facturación y envío solo en México. Vuelve a la tienda para confirmar el pago. ' + avisoEnvio(pedido.modo) } },
     customer_email: pedido.email,
     client_reference_id: pedido.id,
