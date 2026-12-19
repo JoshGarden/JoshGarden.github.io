@@ -14,6 +14,7 @@ async function pagina(respuestas, API = '') {
   const numeros = ['d','h','m','s'].map(k => ({dataset: {k}}));
   const ui = {
     lista: {}, comprar: {hidden: true, removeAttribute(k) { delete this[k]; }},
+    explorar: {hidden: true, removeAttribute(k) { delete this[k]; }},
     countdown: {querySelectorAll: () => numeros}, cdFecha: {}, cdKicker: {}, numeros
   };
   let ms = 0, fn, demora;
@@ -68,6 +69,27 @@ test('al llegar a cero se vuelve a consultar al servidor antes de mostrar la tie
 test('la copia en GitHub lleva al dominio de la tienda únicamente con venta habilitada', async () => {
   const {ui} = await pagina([listo], 'https://tony-aguirre.vercel.app');
   assert.equal(ui.comprar.href, 'https://tonyaguirre.com.mx/merch');
+});
+
+test('permite armar el carrito solo con el catálogo abierto después del drop y espera la venta confirmada', async () => {
+  const pausa = {...listo, venta: false};
+  const {ui, tick} = await pagina([
+    {...pausa, ahora:'2026-12-19T00:59:59Z'}, {...pausa, merch:'cerrada'}, pausa, null, pausa, listo
+  ]);
+  assert.equal(ui.explorar.href, undefined);
+  await tick(1000);
+  assert.equal(ui.explorar.href, undefined);
+  await tick(30000);
+  assert.equal(ui.explorar.href, '/merch');
+  assert.equal(ui.comprar.hidden, true);
+  assert.match(ui.cdFecha.textContent, /mientras activamos los pagos/);
+  await tick(30000);
+  assert.equal(ui.explorar.href, undefined);
+  await tick(30000);
+  assert.equal(ui.explorar.hidden, false);
+  await tick(30000);
+  assert.equal(ui.explorar.hidden, true);
+  assert.equal(ui.comprar.href, '/merch');
 });
 
 test('la confirmación anuncia el drop solo mientras la fecha sea futura, también al reintentar', t => {

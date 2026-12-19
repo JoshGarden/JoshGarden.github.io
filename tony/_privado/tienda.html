@@ -146,7 +146,7 @@
   </div>
 
   <main class="content">
-    <div class="avisos" id="avisos"></div>
+    <div class="avisos" id="avisos" role="status"></div>
     <img class="hero-logo" src="assets/logo-tony.webp" alt="Tony Aguirre">
     <h1 class="drop">Drop exclusivo</h1>
     <div class="grid" id="grid" aria-busy="true"><p class="nota">Cargando…</p></div>
@@ -218,6 +218,10 @@ const lineaAgotada = l => varianteAgotada(l) ||
   Boolean(catalogo?.productos?.some(p => p.variantes.some(v => v.id === l.variante && varianteAgotada(v))));
 // La demostración es un modo aparte (sin cobro): el aviso de compra real nunca se muestra ahí.
 const accesoReal = () => catalogo?.acceso_anticipado === true && catalogo?.demostracion !== true;
+const tiendaPublica = d => d.modo === 'real' && !d.vista_previa && !d.demostracion && !d.acceso_anticipado;
+const enEspera = () => tiendaPublica(catalogo) && catalogo.solo_mexico === false &&
+  catalogo.compra_disponible === false && catalogo.pago_motivo === 'live_bloqueada';
+const mensajeEspera = 'Puedes armar tu carrito sin apartar piezas. Cuando activemos los pagos, el botón se actualizará aquí.';
 
 /* ---------- avisos ---------- */
 function avisos() {
@@ -225,6 +229,7 @@ function avisos() {
   if (accesoReal() && catalogo.compra_disponible) a.unshift('<p class="aviso rojo">Acceso anticipado · Compra real en MXN</p>');
   a.push('<p class="aviso">Compra, tarjeta, facturación y envío solo en México</p>');
   if (catalogo.solo_mexico) a.push('<p class="aviso rojo">Para pagar debes conectarte desde México.</p>');
+  else if (enEspera()) a.push('<p class="aviso rojo">Pagos en pausa. ' + mensajeEspera + '</p>');
   else if (!catalogo.compra_disponible) a.push(`<p class="aviso rojo">Compras no disponibles${catalogo.faltan ? ' · falta: ' + esc(catalogo.faltan.join(', ')) : ' por ahora'}</p>`);
   if (catalogo.modo === 'prueba') a.push('<p class="aviso">Modo prueba · ningún pago es real</p>');
   if (!catalogo.demostracion && catalogo.productos.some(p => p.variantes.some(v => v.sin_confirmar))) a.push('<p class="aviso">Existencias sin confirmar · solo para probar el flujo</p>');
@@ -462,6 +467,46 @@ const b = $('burger');
 b.addEventListener('click', () => { const o = document.body.classList.toggle('menu-open'); b.setAttribute('aria-expanded', o); });
 document.querySelectorAll('.drawer a').forEach(a => a.addEventListener('click', () => { document.body.classList.remove('menu-open'); b.setAttribute('aria-expanded', false); }));
 
+// La apertura general no autoriza un pago. Verificar otra vez el país y el catálogo
+// de esta sesión y cotizar el carrito, sin enviar el formulario ni crear pedidos.
+function esperarPagos() {
+  const pie = $('pieCompra').textContent;
+  $('pieCompra').textContent = mensajeEspera;
+  let pendiente = false, timer;
+  function programar() {
+    clearTimeout(timer);
+    if (!document.hidden) timer = setTimeout(revisar, 15000 + Math.random() * 5000);
+  }
+  async function revisar() {
+    if (document.hidden || pendiente || !enEspera()) return;
+    pendiente = true;
+    try {
+      const opciones = () => ({cache:'no-store', signal:window.AbortSignal?.timeout?.(9000)});
+      const {r, d} = await api('/api/config', opciones());
+      if (!r.ok || d.merch !== 'abierta' || d.venta !== true) return;
+      const {r:respuesta, d:nuevo} = await api('/api/tienda/catalogo', opciones());
+      if (!respuesta.ok || !nuevo.ok || !tiendaPublica(nuevo) || nuevo.solo_mexico !== false ||
+          nuevo.pago_disponible !== true || nuevo.compra_disponible !== true ||
+          !nuevo.cobertura_definida || nuevo.moneda !== 'mxn' || !Array.isArray(nuevo.productos)) return;
+      const cambio = JSON.stringify(nuevo.productos) !== JSON.stringify(catalogo.productos);
+      catalogo = nuevo;
+      document.removeEventListener('visibilitychange', revisar);
+      $('pieCompra').textContent = pie;
+      $('pagar').textContent = 'Continuar al pago';
+      avisos();
+      if (cambio) pintarCatalogo();
+      await actualizar();
+    } catch {
+      // Una falla de red mantiene el pago deshabilitado hasta la próxima consulta.
+    } finally {
+      pendiente = false;
+      if (enEspera()) programar();
+    }
+  }
+  document.addEventListener('visibilitychange', revisar);
+  programar();
+}
+
 /* ---------- arranque ---------- */
 (async () => {
   const { r, d } = await api('/api/tienda/catalogo');
@@ -471,6 +516,7 @@ document.querySelectorAll('.drawer a').forEach(a => a.addEventListener('click', 
   if (!catalogo.compra_disponible) {
     $('pagar').textContent = catalogo.solo_mexico ? 'Pago disponible solo en México' : 'Pago temporalmente no disponible';
     $('pieCompra').textContent = 'Puedes consultar el total sin realizar cargos ni apartar inventario.';
+    if (enEspera()) esperarPagos();
   }
   if (catalogo.demostracion) {
     if (catalogo.compra_disponible) $('pagar').textContent = 'Probar en Stripe sin cobro';

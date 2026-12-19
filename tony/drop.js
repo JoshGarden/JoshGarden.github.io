@@ -2,7 +2,8 @@
 (() => {
   const byId = id => document.getElementById(id);
   const box = byId('countdown'), fecha = byId('cdFecha'), titulo = byId('cdKicker');
-  const lista = byId('lista'), enlace = byId('comprar');
+  const lista = byId('lista'), enlace = byId('comprar'), explorar = byId('explorar');
+  const destino = API ? 'https://tonyaguirre.com.mx/merch' : '/merch';
   const cifras = Array.from(box.querySelectorAll('.cd-num'));
   const cdmx = (ms, idioma, opciones) => new Intl.DateTimeFormat(idioma, {
     ...opciones, timeZone: 'America/Mexico_City',
@@ -30,20 +31,31 @@
       if (!r.ok) throw Error();
       const c = await r.json();
       const objetivo = Date.parse(c.drop), ahora = Date.parse(c.ahora);
-      abierta = c.merch === 'abierta' && c.venta === true && ahora >= objetivo;
+      const abierto = c.merch === 'abierta' && ahora >= objetivo;
+      abierta = abierto && c.venta === true;
+      const soloCatalogo = abierto && c.venta === false && explorar;
+      if (explorar) {
+        explorar.hidden = !soloCatalogo;
+        if (soloCatalogo) explorar.href = destino;
+        else explorar.removeAttribute('href');
+      }
       enlace.hidden = !abierta;
       lista.hidden = abierta;
       titulo.textContent = abierta ? 'Drop disponible' : 'Próximo drop';
       if (abierta) {
         box.hidden = true;
         fecha.textContent = '';
-        enlace.href = API ? 'https://tonyaguirre.com.mx/merch' : '/merch';
+        enlace.href = destino;
         return;
       }
       enlace.removeAttribute('href');
       if (!Number.isFinite(objetivo) || !Number.isFinite(ahora)) return esperar('Fecha por anunciar');
       quedan = objetivo - ahora;
       desde = performance.now();
+      if (soloCatalogo) {
+        titulo.textContent = 'Catálogo abierto';
+        return esperar('Elige tus playeras mientras activamos los pagos. Agregarlas al carrito no las aparta.');
+      }
       if (quedan <= 0) return esperar('La tienda aún no abre. Vuelve en unos minutos.');
       fecha.textContent = cdmx(objetivo,'es-MX',{weekday:'long',day:'numeric',month:'long'}).replace(',', '') + ' · '
         + cdmx(objetivo,'en-US',{hour:'numeric',minute:'2-digit'}).replace(/\s/g, ' ') + ' · hora CDMX';
@@ -51,6 +63,7 @@
       pintar();
     } catch {
       abierta = false;
+      if (explorar) { explorar.hidden = true; explorar.removeAttribute('href'); }
       enlace.hidden = true;
       enlace.removeAttribute('href');
       lista.hidden = false;
