@@ -4,6 +4,8 @@
   const box = byId('countdown'), fecha = byId('cdFecha'), titulo = byId('cdKicker');
   const lista = byId('lista'), enlace = byId('comprar'), explorar = byId('explorar');
   const destino = API ? 'https://tonyaguirre.com.mx/merch' : '/merch';
+  // Plan B: cobro directo con el Payment Link de Stripe (no depende del carrito ni de /api/config venta).
+  const PLAN_B = 'https://buy.stripe.com/fZucN44KW3i367yfdKgEg00';
   const cifras = Array.from(box.querySelectorAll('.cd-num'));
   const cdmx = (ms, idioma, opciones) => new Intl.DateTimeFormat(idioma, {
     ...opciones, timeZone: 'America/Mexico_City',
@@ -38,6 +40,18 @@
         explorar.hidden = !soloCatalogo;
         if (soloCatalogo) explorar.href = destino;
         else explorar.removeAttribute('href');
+      }
+      if (abierto && PLAN_B) {
+        abierta = true;
+        if (explorar) { explorar.hidden = true; explorar.removeAttribute('href'); }
+        enlace.hidden = false;
+        enlace.href = PLAN_B;
+        enlace.textContent = 'Comprar';
+        lista.hidden = true;
+        box.hidden = true;
+        titulo.textContent = 'Drop disponible';
+        fecha.textContent = 'Playera Tony y Playera Tazos · $699 MXN + envío $100 a todo México';
+        return;
       }
       enlace.hidden = !abierta;
       lista.hidden = abierta;

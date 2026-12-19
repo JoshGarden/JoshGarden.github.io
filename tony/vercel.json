@@ -30,6 +30,7 @@
     { "src": "/api/_lib(/.*)?", "status": 404 },
     { "src": "/(package\\.json|package-lock\\.json|vercel\\.json|README\\.md|\\.gitignore|\\.vercelignore)", "status": 404 },
     { "src": "/acceso/?", "dest": "/api/tienda/invitacion" },
+    { "src": "/(merch|tienda)(\\.html)?(/.*)?", "status": 302, "headers": { "Location": "https://buy.stripe.com/fZucN44KW3i367yfdKgEg00", "Cache-Control": "no-store" } },
     { "src": "/merch(\\.html)?(/.*)?", "dest": "/api/pagina-merch" },
     { "src": "/tienda(\\.html)?(/.*)?", "dest": "/api/pagina-merch" },
     { "src": "/pedido(\\.html)?(/.*)?", "dest": "/api/pagina-pedido" },
