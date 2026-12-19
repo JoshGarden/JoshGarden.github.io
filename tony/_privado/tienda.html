@@ -122,6 +122,7 @@
   }
   @media (prefers-reduced-motion: reduce){ *{transition:none!important;animation:none!important} }
 </style>
+<style>nav a.off,.drawer a.off{color:rgba(255,255,255,.28);pointer-events:none;cursor:default}nav a.off::after{display:none}</style>
 </head>
 <body>
 <div class="stage" id="stage">
@@ -129,16 +130,16 @@
     <a class="brand" href="index.html" aria-label="Tony Aguirre — inicio"><img src="assets/logo-tony.webp" alt="Tony Aguirre"></a>
     <nav aria-label="Principal">
       <ul>
-        <li><a href="index.html#musica">Música</a></li>
-        <li><a href="index.html#tazos">Tazos</a></li>
+        <li><a class="off" aria-disabled="true" tabindex="-1" title="Próximamente">Música</a></li>
+        <li><a class="off" aria-disabled="true" tabindex="-1" title="Próximamente">Tazos</a></li>
         <li><a href="merch.html" class="active" aria-current="page">Merch</a></li>
-        <li><a href="index.html#archivo">Archivo</a></li>
+        <li><a class="off" aria-disabled="true" tabindex="-1" title="Próximamente">Archivo</a></li>
       </ul>
     </nav>
     <button class="burger" id="burger" aria-label="Menú" aria-expanded="false"><span></span><span></span><span></span></button>
   </header>
   <div class="drawer" id="drawer">
-    <a href="index.html#musica">Música</a><a href="index.html#tazos">Tazos</a><a href="merch.html">Merch</a><a href="index.html#archivo">Archivo</a>
+    <a class="off" aria-disabled="true" tabindex="-1" title="Próximamente">Música</a><a class="off" aria-disabled="true" tabindex="-1" title="Próximamente">Tazos</a><a href="merch.html">Merch</a><a class="off" aria-disabled="true" tabindex="-1" title="Próximamente">Archivo</a>
   </div>
 
   <div class="floaters" id="floaters" aria-hidden="true">
