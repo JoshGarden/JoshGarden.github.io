@@ -43,7 +43,7 @@ async function revisar(id, retorno, permitirCaptura) {
       return 'liberado';
     }
     if (!retorno || !permitirCaptura || s.status !== 'APPROVED' || !merchAbierta()) return 'esperando_regreso';
-    if (!fuenteMexicana(s)) {
+    if (!fuenteMexicana(s,p)) {
       if (p.pasarela_pago) return 'sin_confirmar';
       await liberarPedido(id,'cancelado',c);
       return 'cancelado';

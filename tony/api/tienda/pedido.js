@@ -1,3 +1,4 @@
+import { facturacionMX } from '../_lib/facturacion-mx.js';
 import { enMexico, MENSAJE_MX } from '../_lib/tarifa.js';
 import { cookieCompra } from '../_lib/compra-mx.js';
 import { ErrorHttp, json, leerJson, manejar, origenPermitido, ipDe, baseDe } from '../_lib/http.js';
@@ -42,6 +43,10 @@ export const POST = manejar(async request => {
     cliente.telefono = '+52 55 5555 0100';
     cliente.direccion = { pais, calle: '100 Calle Ejemplo', colonia: 'Centro', ciudad: 'Cuauhtémoc', estado: 'Ciudad de México', cp: '06000' };
   }
+  if (paypal) {
+    const factura = facturacionMX(datos.facturacion);
+    cliente.direccion.facturacion_pais = factura.country_code;
+  }
   const { pedido, lineas, token } = await crearPedido({ entrada: datos.lineas, cliente, modo: p.modo });
 
   if (!p.disponible) {
@@ -50,7 +55,7 @@ export const POST = manejar(async request => {
   }
   try {
     if (paypal) {
-      const s = await crearOrdenPayPal({pedido,lineas});
+      const s = await crearOrdenPayPal({pedido,lineas,facturacion:datos.facturacion});
       await q("update pedidos set pasarela='paypal', pasarela_sesion=$2, pasarela_url=$3, actualizado=now() where id=$1",
         [pedido.id,s.id,s.url]);
       return json({ok:true, folio:pedido.folio, token, paypal:s.id, v:firmaPayPal(pedido), pagar_url:s.url},

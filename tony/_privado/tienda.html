@@ -196,6 +196,7 @@
           </div>
           <label><input type="checkbox" id="ppDireccion"> Mi dirección de facturación es la misma que la de envío.</label>
           <div id="ppOtra">
+            <p>Facturación en México</p>
             <div class="campo"><label for="ppCalle">Calle y número</label><input id="ppCalle" autocomplete="billing address-line1"></div>
             <div class="campo"><label for="ppColonia">Colonia</label><input id="ppColonia" autocomplete="billing address-line2"></div>
             <div class="campo"><label for="ppCiudad">Ciudad</label><input id="ppCiudad" autocomplete="billing address-level2"></div>
@@ -513,12 +514,12 @@ $('checkout').addEventListener('submit', async e => {
     if (!$('checkout').reportValidity()) return;
     const fac = $('ppDireccion').checked ? cliente.direccion : {
       calle:$('ppCalle').value.trim(), colonia:$('ppColonia').value.trim(), ciudad:$('ppCiudad').value.trim(),
-      estado:$('ppEntidad').value.trim(), cp:$('ppCp').value.trim()
+      estado:$('ppEntidad').value.trim(), cp:$('ppCp').value.trim(), pais:'MX'
     };
-    if (!fac.calle || !fac.ciudad || !fac.estado || !/^\d{5}$/.test(fac.cp)) {
+    if (!fac.calle || !fac.colonia || !fac.ciudad || !fac.estado || !/^\d{5}$/.test(fac.cp)) {
       nota.textContent = 'Completa tu dirección de facturación en México.'; return;
     }
-    clientePP = {cliente, proveedor:'paypal', lineas:carrito.map(l=>({...l}))};
+    clientePP = {cliente, facturacion:fac, proveedor:'paypal', lineas:carrito.map(l=>({...l}))};
     pagandoPP = true; bloquearPago();
     nota.textContent = 'Verificando tu tarjeta con PayPal…';
     try { await enviarTarjeta(fac); }

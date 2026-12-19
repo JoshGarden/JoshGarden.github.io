@@ -2,7 +2,7 @@
 import {randomUUID} from 'node:crypto';
 import {pasarelaTienda,crearOrdenPayPal,consultarPayPal,ordenCorrecta,fuenteMexicana,capturaConfirmada,capturarPayPal} from './_lib/paypal.js';
 const lineas=[{variante_id:'playera-tony-m',producto_nombre:'Playera Tony',talla:'M',cantidad:1,precio_unitario_centavos:69900,importe_centavos:69900}];
-const pedido=id=>({id,folio:'TA-'+id.substring(0,6).toUpperCase(),nombre:'Cliente de Prueba',modo:'prueba',direccion:{pais:'MX',calle:'Avenida Juarez 10',colonia:'Centro',ciudad:'Cuauhtemoc',estado:'Ciudad de Mexico',cp:'06000'},subtotal_centavos:69900,envio_centavos:10000,total_centavos:79900,moneda:'mxn'});
+const pedido=id=>({id,folio:'TA-'+id.substring(0,6).toUpperCase(),nombre:'Cliente de Prueba',modo:'prueba',direccion:{facturacion_pais:'MX',pais:'MX',calle:'Avenida Juarez 10',colonia:'Centro',ciudad:'Cuauhtemoc',estado:'Ciudad de Mexico',cp:'06000'},subtotal_centavos:69900,envio_centavos:10000,total_centavos:79900,moneda:'mxn'});
 function permitido(){
   const p=pasarelaTienda();
   return process.env.VERCEL_ENV==='preview'&&p.proveedor==='paypal'&&p.modo==='prueba'&&p.disponible;
@@ -14,7 +14,7 @@ export async function POST(request){
     const {ref,orden,accion}=await request.json();
     if(accion==='crear'){
       const p=pedido(randomUUID());
-      const creada=await crearOrdenPayPal({pedido:p,lineas});
+      const creada=await crearOrdenPayPal({pedido:p,lineas,facturacion:p.direccion});
       return json({ok:true,ref:p.id,orden:creada.id});
     }
     if(!/^[a-f0-9-]{36}$/.test(ref)||!/^[A-Z0-9]{10,32}$/.test(orden))return json({ok:false});
@@ -22,10 +22,15 @@ export async function POST(request){
     const s=await consultarPayPal(orden);
     const datos={estado:s.status,valida:ordenCorrecta(p,lineas,s),tipo:Object.keys(s.payment_source||{}),campos:Object.keys(s.payment_source?.card||{}),paisEscrito:s.payer?.address?.country_code||'sin_dato',
        facturacion:s.payment_source?.card?.billing_address?.country_code||'sin_dato',
-       emision:s.payment_source?.card?.bin_details?.bin_country_code||'sin_dato',mexicana:fuenteMexicana(s),captura:false};
+       emision:s.payment_source?.card?.bin_details?.bin_country_code||'sin_dato',mexicana:fuenteMexicana(s,p),captura:false};
     if(accion==='confirmar'&&datos.valida&&datos.mexicana&&datos.estado==='APPROVED'&&request.headers.get('x-vercel-ip-country')==='MX'){
        await capturarPayPal(p);
-       datos.captura=Boolean(capturaConfirmada(p,await consultarPayPal(orden)));
+       const final=await consultarPayPal(orden);
+       datos.captura=Boolean(capturaConfirmada(p,final));
+       datos.confirmada=ordenCorrecta(p,lineas,final);
+       datos.statusFinal=final.status;
+       datos.importe=final.purchase_units?.[0]?.payments?.captures?.[0]?.amount;
+       datos.facturacionFinal=final.payment_source?.card?.billing_address?.country_code||'sin_dato';
     }
     return json(datos);
   }catch(e){return json({error:/^(PayPal HTTP|Orden PayPal inesperada)/.test(e.message)?e.message.slice(0,79):'Error en la prueba'});}

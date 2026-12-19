@@ -3,11 +3,13 @@
 import { importesValidos } from './tarifa.js';
 import { pasarela } from './stripe.js';
 import { hmac } from './seguridad.js';
+import { facturacionMX } from './facturacion-mx.js';
 import { avisoEnvio } from './plazo.js';
 
 const modo = () => process.env.VERCEL_ENV === 'production' ? 'real' : 'prueba';
 const vendedor = () => (process.env.TONY_PAYPAL_COMERCIO || '').trim();
 const hostApi = () => modo() === 'real' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
+const soloServidor = () => modo() === 'prueba' || process.env.TONY_PAYPAL_FACTURACION === 'servidor-mx';
 const formatoID = /^[A-Z0-9]{10,32}$/;
 export const firmaPayPal = p => hmac(process.env.PEDIDOS_CLAVE, 'paypal-regreso-mx:' + p.id);
 
@@ -15,7 +17,7 @@ export function pasarelaTienda() {
   const activar = process.env.TONY_PAYPAL_ACTIVO;
   if (!activar || activar === '0') return pasarela();
   const metodo = 'tarjeta';
-  const lista = activar === modo() && /^[A-Z0-9]{13}$/.test(vendedor()) &&
+  const lista = activar === modo() && soloServidor() && /^[A-Z0-9]{13}$/.test(vendedor()) &&
     Boolean(process.env.TONY_PAYPAL_CLIENT_ID?.trim() && process.env.TONY_PAYPAL_SECRETO?.trim());
   return { proveedor:'paypal', modo:modo(), metodo, disponible:lista,
     motivo:lista ? null : 'paypal_no_configurado' };
@@ -25,7 +27,7 @@ let acceso;
 async function peticion(ruta, opciones) {
   const r = await fetch(hostApi() + ruta, { ...opciones, redirect:'error', signal:AbortSignal.timeout(10000) });
   const datos = await r.json().catch(() => null);
-  if (!r.ok || !datos) throw new Error('PayPal HTTP ' + r.status + ' ' + String(datos?.details?.[0]?.issue || datos?.name || '').replace(/[^A-Z0-9_]/g,'').slice(0,52));
+  if (!r.ok || !datos) throw new Error('PayPal HTTP ' + r.status);
   return datos;
 }
 
@@ -64,17 +66,15 @@ export function detallePayPal(p, lineas) {
   }]};
 }
 
-export async function crearOrdenPayPal({pedido:p,lineas}) {
+export async function crearOrdenPayPal({pedido:p,lineas,facturacion}) {
   const cuerpo = detallePayPal(p,lineas);
-  const d=p.direccion;
-  cuerpo.payment_source={card:{billing_address:{address_line_1:d.calle,address_line_2:d.colonia,
-    admin_area_2:d.ciudad,admin_area_1:d.estado,postal_code:d.cp,country_code:'MX'}}};
+  cuerpo.payment_source = {card:{billing_address:facturacionMX(facturacion)}};
   const s = await orden('', cuerpo, 'crear-' + p.id);
   if (!formatoID.test(s.id) || !['CREATED','PAYER_ACTION_REQUIRED'].includes(s.status) || !ordenCorrecta(p,lineas,s)) throw new Error('Orden PayPal inesperada');
   return {id:s.id, url:null};
 }
 
-export const consultarPayPal = id => orden('/' + encodeURIComponent(id)+'?fields=payment_source');
+export const consultarPayPal = id => orden('/' + encodeURIComponent(id));
 export const capturarPayPal = p => orden('/' + encodeURIComponent(p.pasarela_sesion) + '/capture', {}, 'pagar-' + p.id);
 
 const monto = (dato, esperado) => dato?.currency_code === 'MXN' && typeof dato.value === 'string' &&
@@ -94,12 +94,16 @@ export function ordenCorrecta(p, lineas, s) {
       i.quantity === String(l.cantidad) && monto(i.unit_amount, l.precio_unitario_centavos))));
 }
 
-// Consultar el país de emisión y facturación en la respuesta de PayPal. Si el
-// comercio no recibe ambos datos no se genera ningún cargo.
-export function fuenteMexicana(s) {
+// El BIN siempre lo tiene que devolver PayPal. La validación de facturación en
+// el comercio se habilita en sandbox y solo con autorización explícita en producción.
+// Cualquier indicación de otro país devuelta por PayPal prevalece y bloquea.
+export function fuenteMexicana(s,p) {
   const f = s?.payment_source, tarjeta = f?.card;
-  return !!tarjeta && Object.keys(f).length === 1 && tarjeta.bin_details?.bin_country_code === 'MX' &&
-    tarjeta.billing_address?.country_code === 'MX' && !['N','R','U'].includes(tarjeta.authentication_result?.three_d_secure?.authentication_status);
+  if (!tarjeta || Object.keys(f).length !== 1 || tarjeta.bin_details?.bin_country_code !== 'MX') return false;
+  if (tarjeta.billing_address != null && tarjeta.billing_address.country_code !== 'MX') return false;
+  if (s.payer?.address != null && s.payer.address.country_code !== 'MX') return false;
+  if (!tarjeta.billing_address && !(soloServidor() && p?.direccion?.facturacion_pais === 'MX')) return false;
+  return !['N','R','U'].includes(tarjeta.authentication_result?.three_d_secure?.authentication_status);
 }
 
 export function capturaConfirmada(p,s) {
