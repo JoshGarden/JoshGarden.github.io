@@ -20,7 +20,7 @@ export async function POST(request){
     if(!/^[a-f0-9-]{36}$/.test(ref)||!/^[A-Z0-9]{10,32}$/.test(orden))return json({ok:false});
     const p=pedido(ref);p.pasarela_sesion=orden;
     const s=await consultarPayPal(orden);
-    const datos={estado:s.status,valida:ordenCorrecta(p,lineas,s),tipo:Object.keys(s.payment_source||{}),
+    const datos={estado:s.status,valida:ordenCorrecta(p,lineas,s),tipo:Object.keys(s.payment_source||{}),campos:Object.keys(s.payment_source?.card||{}),paisEscrito:s.payer?.address?.country_code||'sin_dato',
        facturacion:s.payment_source?.card?.billing_address?.country_code||'sin_dato',
        emision:s.payment_source?.card?.bin_details?.bin_country_code||'sin_dato',mexicana:fuenteMexicana(s),captura:false};
     if(accion==='confirmar'&&datos.valida&&datos.mexicana&&datos.estado==='APPROVED'&&request.headers.get('x-vercel-ip-country')==='MX'){

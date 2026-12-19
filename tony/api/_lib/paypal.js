@@ -25,7 +25,7 @@ let acceso;
 async function peticion(ruta, opciones) {
   const r = await fetch(hostApi() + ruta, { ...opciones, redirect:'error', signal:AbortSignal.timeout(10000) });
   const datos = await r.json().catch(() => null);
-  if (!r.ok || !datos) throw new Error('PayPal HTTP ' + r.status);
+  if (!r.ok || !datos) throw new Error('PayPal HTTP ' + r.status + ' ' + String(datos?.details?.[0]?.issue || datos?.name || '').replace(/[^A-Z0-9_]/g,'').slice(0,52));
   return datos;
 }
 
@@ -66,12 +66,15 @@ export function detallePayPal(p, lineas) {
 
 export async function crearOrdenPayPal({pedido:p,lineas}) {
   const cuerpo = detallePayPal(p,lineas);
+  const d=p.direccion;
+  cuerpo.payment_source={card:{billing_address:{address_line_1:d.calle,address_line_2:d.colonia,
+    admin_area_2:d.ciudad,admin_area_1:d.estado,postal_code:d.cp,country_code:'MX'}}};
   const s = await orden('', cuerpo, 'crear-' + p.id);
-  if (!formatoID.test(s.id) || s.status !== 'CREATED' || !ordenCorrecta(p,lineas,s)) throw new Error('Orden PayPal inesperada');
+  if (!formatoID.test(s.id) || !['CREATED','PAYER_ACTION_REQUIRED'].includes(s.status) || !ordenCorrecta(p,lineas,s)) throw new Error('Orden PayPal inesperada');
   return {id:s.id, url:null};
 }
 
-export const consultarPayPal = id => orden('/' + encodeURIComponent(id));
+export const consultarPayPal = id => orden('/' + encodeURIComponent(id)+'?fields=payment_source');
 export const capturarPayPal = p => orden('/' + encodeURIComponent(p.pasarela_sesion) + '/capture', {}, 'pagar-' + p.id);
 
 const monto = (dato, esperado) => dato?.currency_code === 'MXN' && typeof dato.value === 'string' &&
